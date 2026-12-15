@@ -1,4 +1,4 @@
-from flask import Flask, render_template, request, redirect, url_for, session, make_response, send_from_directory
+from flask import Flask, jsonify, render_template, request, redirect, url_for, session, make_response
 from flask_login import LoginManager, login_user, logout_user, login_required, current_user
 import os
 import re
@@ -6,24 +6,24 @@ import json
 import hashlib
 import secrets
 import whois
-import sqlite3
 from datetime import datetime
 import requests
 from openai import OpenAI
 from dotenv import load_dotenv
 from collections import Counter
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
+from flask_wtf.csrf import CSRFProtect
 
 from auth import (
     User,
-    configure_auth_storage,
     register_user,
     user_exists,
     verify_user,
 )
 from analysis import polish_analysis_result
-from ocr import extract_text_from_image, highlight_keywords_in_image
-from scraping import scrape_url_text
+from ocr import read_screenshot
+from scraping import fetch_public_html, normalize_host, scrape_url_text
+from storage import check_database, configure_storage, load_history, save_feedback, save_scan
 from utils import (
     configure_limiter,
     sanitize_highlighted_text,
@@ -36,23 +36,43 @@ load_dotenv(dotenv_path=os.path.join(os.path.dirname(__file__), '..', '.env'))
 load_dotenv(dotenv_path=os.path.join(os.path.dirname(__file__), '.env'))
 
 app = Flask(__name__)
-# Load secret key from environment â€” never hardcode in production
-app.secret_key = os.environ.get('SECRET_KEY') or secrets.token_hex(32)
-app.config['MAX_CONTENT_LENGTH'] = 16 * 1024 * 1024
-app.config['UPLOAD_FOLDER'] = os.path.join(app.root_path, 'uploads')
-app.config['TEMPLATES_AUTO_RELOAD'] = True
-# Use absolute path so it works regardless of where the server is started
-USERS_FILE = os.path.join(app.root_path, 'users.json')
-HISTORY_DIR = os.path.join(app.root_path, 'history')
-FEEDBACK_FILE = os.path.join(app.root_path, 'feedback.json')
-DATABASE_FILE = os.path.join(app.root_path, 'instance', 'database.db')
-os.makedirs(HISTORY_DIR, exist_ok=True)
-os.makedirs(os.path.dirname(DATABASE_FILE), exist_ok=True)
-configure_auth_storage(USERS_FILE)
+PRODUCTION = os.environ.get("APP_ENV") == "production"
+secret_key = os.environ.get("SECRET_KEY")
+if PRODUCTION and (not secret_key or len(secret_key) < 32):
+    raise RuntimeError("Set a stable production SECRET_KEY (at least 32 characters).")
+app.config.update(
+    SECRET_KEY=secret_key or secrets.token_hex(32),
+    MAX_CONTENT_LENGTH=10 * 1024 * 1024,
+    SESSION_COOKIE_SECURE=PRODUCTION,
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE="Lax",
+    REMEMBER_COOKIE_SECURE=PRODUCTION,
+    REMEMBER_COOKIE_HTTPONLY=True,
+    REMEMBER_COOKIE_SAMESITE="Lax",
+)
+csrf = CSRFProtect(app)
+configure_storage(app.instance_path, production=PRODUCTION)
 startup_validation(app)
 
-if not os.path.exists(app.config['UPLOAD_FOLDER']):
-    os.makedirs(app.config['UPLOAD_FOLDER'])
+@app.after_request
+def public_response_headers(response):
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["X-Frame-Options"] = "DENY"
+    if request.endpoint != "static":
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.get("/health")
+def health():
+    try:
+        if check_database():
+            return jsonify(status="ok")
+    except Exception:
+        app.logger.warning("The database health check failed.")
+    return jsonify(status="unavailable"), 503
+
 
 login_manager = LoginManager()
 login_manager.init_app(app)
@@ -69,7 +89,7 @@ def get_nvidia_client():
         if api_key:
             _nvidia_client = OpenAI(
                 base_url="https://integrate.api.nvidia.com/v1",
-                api_key=api_key
+                api_key=api_key, timeout=12.0, max_retries=0
             )
     return _nvidia_client
 
@@ -92,7 +112,7 @@ def _agent_fast_scan(client, text: str, metadata: dict = None) -> dict:
         )
         return json.loads(completion.choices[0].message.content)
     except Exception as e:
-        print(f"[Agent Fast Scan Error] {e}")
+        app.logger.warning("Fast analysis unavailable (%s).", type(e).__name__)
         return {"initial_risk": 50, "red_flags": ["Scan failed - fallback applied."]}
 
 def _agent_forensic_analysis(client, text: str, scout_report: dict, metadata: dict = None) -> dict:
@@ -180,7 +200,7 @@ Do NOT contradict these signals (e.g., if Recruiter Risk is high, do not mark as
             return result
 
     except Exception as e:
-        print(f"[Agent Forensic Lead Error] {e}")
+        app.logger.warning("Deep analysis unavailable (%s).", type(e).__name__)
 
     return None
 
@@ -197,6 +217,8 @@ def _get_cached(text: str):
     return _ANALYSIS_CACHE.get(_cache_key(text))
 
 def _set_cache(text: str, result: dict):
+    if PRODUCTION:
+        return
     key = _cache_key(text)
     if len(_ANALYSIS_CACHE) >= _ANALYSIS_CACHE_MAX:
         # Evict the oldest entry
@@ -217,171 +239,12 @@ def _normalize_ocr_text(text: str) -> str:
 
 
 # ===== PERSISTENT HISTORY HELPERS =====
-def _history_path(username: str) -> str:
-    safe = re.sub(r'[^a-zA-Z0-9_-]', '_', username)
-    return os.path.join(HISTORY_DIR, f'history_{safe}.json')
-
-def load_history(username: str) -> list:
-    path = _history_path(username)
-    if os.path.exists(path):
-        try:
-            with open(path, 'r', encoding='utf-8') as f:
-                return json.load(f)
-        except Exception:
-            pass
-    return []
-
-def save_history(username: str, entries: list):
-    path = _history_path(username)
-    try:
-        with open(path, 'w', encoding='utf-8') as f:
-            json.dump(entries[:50], f, indent=2, ensure_ascii=False)
-    except Exception as e:
-        print(f'[History] Failed to save: {e}')
-
-def _db_connect():
-    conn = sqlite3.connect(DATABASE_FILE)
-    conn.row_factory = sqlite3.Row
-    return conn
-
-def init_scan_db():
-    with _db_connect() as conn:
-        conn.execute("""
-            CREATE TABLE IF NOT EXISTS user (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                username VARCHAR(100) UNIQUE,
-                password VARCHAR(100)
-            )
-        """)
-        conn.execute("""
-            CREATE TABLE IF NOT EXISTS history (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                user_id INTEGER,
-                input_text TEXT,
-                prediction VARCHAR(20),
-                risk INTEGER
-            )
-        """)
-        existing = {row["name"] for row in conn.execute("PRAGMA table_info(history)").fetchall()}
-        for column, definition in {
-            "confidence": "INTEGER DEFAULT 0",
-            "category": "TEXT DEFAULT ''",
-            "engine": "TEXT DEFAULT ''",
-            "source": "TEXT DEFAULT 'text'",
-            "created_at": "TEXT",
-        }.items():
-            if column not in existing:
-                conn.execute(f"ALTER TABLE history ADD COLUMN {column} {definition}")
-        conn.commit()
-
-def _db_user_id(username: str):
-    with _db_connect() as conn:
-        row = conn.execute("SELECT id FROM user WHERE lower(username) = lower(?)", (username,)).fetchone()
-        if row:
-            return row["id"]
-        cur = conn.execute("INSERT INTO user (username, password) VALUES (?, ?)", (username, "flask-login-json-user"))
-        conn.commit()
-        return cur.lastrowid
-
-def save_scan_to_db(username: str, entry: dict):
-    try:
-        init_scan_db()
-        user_id = _db_user_id(username)
-        with _db_connect() as conn:
-            conn.execute("""
-                INSERT INTO history
-                    (user_id, input_text, prediction, risk, confidence, category, engine, source, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """, (
-                user_id,
-                entry.get("input_text", ""),
-                entry.get("prediction", "UNKNOWN"),
-                int(entry.get("risk") or 0),
-                int(entry.get("confidence") or 0),
-                entry.get("category", ""),
-                entry.get("engine", ""),
-                entry.get("source", "text"),
-                entry.get("timestamp") or datetime.now().strftime("%Y-%m-%d %H:%M"),
-            ))
-            conn.commit()
-    except Exception as e:
-        print(f"[SQLite History] Failed to save scan: {e}")
-
-def migrate_json_history_to_db(username: str):
-    """Backfill legacy JSON history into SQLite so dashboard analytics use real scans."""
-    try:
-        init_scan_db()
-        user_id = _db_user_id(username)
-        for item in load_history(username):
-            timestamp = item.get("timestamp") or ""
-            input_text = item.get("input_text", "")
-            if not input_text or not timestamp:
-                continue
-            source = item.get("source")
-            if not source:
-                lowered = input_text.lower()
-                source = "url" if lowered.startswith("protected platform url:") or "http" in lowered else "text"
-            with _db_connect() as conn:
-                exists = conn.execute("""
-                    SELECT 1 FROM history
-                    WHERE user_id = ? AND input_text = ? AND COALESCE(created_at, '') = ?
-                    LIMIT 1
-                """, (user_id, input_text, timestamp)).fetchone()
-                if exists:
-                    continue
-                conn.execute("""
-                    INSERT INTO history
-                        (user_id, input_text, prediction, risk, confidence, category, engine, source, created_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """, (
-                    user_id,
-                    input_text,
-                    item.get("prediction", "UNKNOWN"),
-                    int(item.get("risk") or 0),
-                    int(item.get("confidence") or 0),
-                    item.get("category", ""),
-                    item.get("engine", ""),
-                    source,
-                    timestamp,
-                ))
-                conn.commit()
-    except Exception as e:
-        print(f"[SQLite History] Legacy migration skipped: {e}")
-
 def load_dashboard_stats(username: str) -> dict:
-    init_scan_db()
-    migrate_json_history_to_db(username)
-    user_id = _db_user_id(username)
-    with _db_connect() as conn:
-        rows = conn.execute("""
-            SELECT
-                prediction,
-                COALESCE(risk, 0) AS risk,
-                COALESCE(confidence, 0) AS confidence,
-                COALESCE(category, '') AS category,
-                COALESCE(engine, '') AS engine,
-                COALESCE(source, 'text') AS source,
-                COALESCE(created_at, '') AS created_at,
-                COALESCE(input_text, '') AS input_text
-            FROM history
-            WHERE user_id = ?
-            ORDER BY datetime(created_at) DESC, id DESC
-        """, (user_id,)).fetchall()
-
-        scans_this_week = conn.execute("""
-            SELECT COUNT(*) AS count
-            FROM history
-            WHERE user_id = ?
-              AND date(COALESCE(created_at, 'now')) >= date('now', '-6 days')
-        """, (user_id,)).fetchone()["count"]
-
-        recent_detections = conn.execute("""
-            SELECT COUNT(*) AS count
-            FROM history
-            WHERE user_id = ?
-              AND upper(COALESCE(prediction, '')) IN ('FAKE', 'SUSPICIOUS')
-              AND date(COALESCE(created_at, 'now')) >= date('now', '-6 days')
-        """, (user_id,)).fetchone()["count"]
+    rows = load_history(username, limit=5000)
+    week_start = (datetime.now(timezone.utc) - timedelta(days=6)).strftime("%Y-%m-%d")
+    week_rows = [row for row in rows if row["created_at"][:10] >= week_start]
+    scans_this_week = len(week_rows)
+    recent_detections = sum(row["prediction"].upper() in {"FAKE", "SUSPICIOUS"} for row in week_rows)
 
     total_scans = len(rows)
     predictions = [str(row["prediction"] or "UNKNOWN").upper() for row in rows]
@@ -434,45 +297,10 @@ def load_dashboard_stats(username: str) -> dict:
         ],
     }
 
-init_scan_db()
-
-# ===== FEEDBACK & LEARNING HELPERS =====
-def load_feedback() -> list:
-    if os.path.exists(FEEDBACK_FILE):
-        try:
-            with open(FEEDBACK_FILE, 'r', encoding='utf-8') as f:
-                return json.load(f)
-        except Exception:
-            pass
-    return []
-
-def save_feedback(input_text: str, corrected_prediction: str, user_notes: str):
-    feedback = load_feedback()
-    # Keep only the last 100 feedback entries to prevent prompt bloat
-    new_entry = {
-        "text": input_text[:500],
-        "correction": corrected_prediction,
-        "notes": user_notes,
-        "timestamp": datetime.now().isoformat()
-    }
-    feedback.append(new_entry)
-    try:
-        with open(FEEDBACK_FILE, 'w', encoding='utf-8') as f:
-            json.dump(feedback[-100:], f, indent=2, ensure_ascii=False)
-    except Exception as e:
-        print(f'[Feedback] Failed to save: {e}')
-
 def get_feedback_few_shots() -> str:
-    feedback = load_feedback()
-    if not feedback:
-        return ""
-    
-    # Select up to 3 relevant feedback examples to inject
-    examples = feedback[-3:]
-    fs_text = "\nRECENT USER CORRECTIONS (Learn from these mistakes):\n"
-    for ex in examples:
-        fs_text += f"Input: \"{ex['text']}...\" -> Correction: {ex['correction']} (Reason: {ex['notes']})\n"
-    return fs_text
+    # Unreviewed user corrections must not enter another user's analysis or an AI prompt.
+    return ""
+
 
 @login_manager.user_loader
 def load_user(user_id):
@@ -611,32 +439,22 @@ def _research_url_forensics(text: str) -> str:
 
 
 def check_domain(domain):
-    """Perform a live check to see if a domain is active and reachable."""
     try:
-        # Try https first
-        response = requests.get(f"https://{domain}", timeout=5)
-        if response.status_code == 200:
-            return "valid"
-    except:
-        try:
-            # Fallback to http
-            response = requests.get(f"http://{domain}", timeout=5)
-            if response.status_code == 200:
-                return "valid"
-        except:
-            return "invalid"
-    return "unknown"
+        fetch_public_html(f"https://{normalize_host(domain)}/")
+        return "valid"
+    except Exception:
+        # Inaccessible, rate-limited, and unsupported websites are not proof of fraud.
+        return "unknown"
 
 
 def check_whois(domain):
-    """Verify domain registration status via WHOIS."""
+    if os.environ.get("ENABLE_WHOIS") != "1":
+        return "unknown"
     try:
-        data = whois.whois(domain)
-        if data.creation_date:
-            return "valid"
-        return "suspicious"
-    except:
-        return "invalid"
+        data = whois.whois(normalize_host(domain), timeout=4)
+        return "valid" if data.creation_date else "unknown"
+    except Exception:
+        return "unknown"
 
 
 def check_linkedin_company(text):
@@ -688,13 +506,14 @@ def google_search_company(company):
             "num": 1
         }
         response = requests.get(url, params=params, timeout=5)
+        response.raise_for_status()
         data = response.json()
         
         if "items" in data:
             return "found"
         return "not_found"
     except Exception as e:
-        print(f"[Google API Error] {e}")
+        app.logger.warning("Company lookup unavailable (%s).", type(e).__name__)
         return "unknown"
 
 def check_google_presence(company):
@@ -719,9 +538,10 @@ def _extract_domain(text):
 
 def check_domain_age(domain):
     """Fetch WHOIS data and compute domain age in days."""
+    if os.environ.get("ENABLE_WHOIS") != "1":
+        return "unknown"
     try:
-        # Use a timeout if possible, but python-whois doesn't have a direct timeout param in some versions
-        w = whois.whois(domain)
+        w = whois.whois(normalize_host(domain), timeout=4)
         creation_date = w.creation_date
         
         if not creation_date:
@@ -744,7 +564,7 @@ def check_domain_age(domain):
             return "old"
             
     except Exception as e:
-        print(f"[WHOIS Error] {domain}: {e}")
+        app.logger.warning("Domain age lookup unavailable.")
         return "unknown"
 
 
@@ -778,7 +598,7 @@ def verify_company_full(text):
 
     # Extract domain
     domain = _extract_domain(text)
-    if domain:
+    if domain and os.environ.get("ENABLE_LIVE_VERIFICATION") == "1":
         result["domain_status"] = check_domain(domain)
         result["whois_status"] = check_whois(domain)
         result["domain_age"] = check_domain_age(domain)
@@ -1167,7 +987,7 @@ def _call_llm(client, text: str, metadata: dict = None, retries: int = 1) -> dic
                 
                 return _fill_defaults(final_result)
         except Exception as e:
-            print(f"[Multi-Agent Logic Error] attempt {attempt+1}: {e}")
+            app.logger.warning("Analysis provider attempt failed (%s).", type(e).__name__)
 
     return None
 
@@ -1223,8 +1043,6 @@ def analyze_job_description(text: str, metadata: dict = None) -> dict:
 
     # -- OCR NORMALIZATION & DEBUG LOGGING --
     text_clean = _normalize_ocr_text(text)
-    print(f"\n[DEBUG] Original Text (first 100 chars): {text[:100]}")
-    print(f"[DEBUG] Normalized Text (first 100 chars): {text_clean[:100]}")
 
     # â”€â”€ Instant Kill Rule (High Certainty Scams) â”€â”€
     text_lower = text.lower()
@@ -1304,7 +1122,6 @@ def analyze_job_description(text: str, metadata: dict = None) -> dict:
 
     # === DOMAIN FORENSICS (Requirement 4 & 8) ===
     domain = _extract_domain(text)
-    print("Domain:", domain)
     domain_age = "unknown"
     if domain:
         domain_age = check_domain_age(domain)
@@ -1393,6 +1210,7 @@ def analyze_job_description(text: str, metadata: dict = None) -> dict:
         }
 
     # â”€â”€ L3 + L4 + L5: LLM call with strict prompt + output validation â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    llm_result = None
     client = get_nvidia_client()
     if client:
         # Pass verification data inside metadata
@@ -1612,12 +1430,8 @@ def is_valid_job_text(text):
 
 
 
-@app.route("/uploads/<path:filename>")
-@login_required
-def uploaded_file(filename):
-    return send_from_directory(app.config['UPLOAD_FOLDER'], filename)
-
 @app.route("/", methods=["GET", "POST"])
+@limiter.limit("12 per minute", methods=["POST"])
 @login_required
 def home():
     result = {}  # Initialize result to prevent UndefinedError
@@ -1627,143 +1441,50 @@ def home():
     job_input = None  # Ensure job_input is initialized for the template
 
     if request.method == "POST":
-        print("="*60)
-        print("[POST] Form submitted")
-        print(f"[POST] FILES: {request.files}")
-        print(f"[POST] FORM KEYS: {list(request.form.keys())}")
         job_input = request.form.get("job_input", "").strip()
-        print(f"[POST] job_input length: {len(job_input)}")
-        
+
         # Optional Metadata
         metadata = {
-            "industry": request.form.get("industry", "").strip(),
-            "level": request.form.get("level", "").strip(),
-            "location": request.form.get("location", "").strip(),
+            "industry": request.form.get("industry", "").strip()[:100],
+            "level": request.form.get("level", "").strip()[:100],
+            "location": request.form.get("location", "").strip()[:100],
         }
 
         job_image = request.files.get("job_image")
         scan_source = "text"
-        print(f"[POST] job_image: {job_image}")
-        print(f"[POST] job_image.filename: {job_image.filename if job_image else 'None'}")
-
         if job_image and job_image.filename:
+            _, upload_error = validate_image_upload(job_image)
             try:
-                filename, upload_error = validate_image_upload(job_image)
                 if upload_error:
                     raise ValueError(upload_error)
-                filepath = os.path.join(app.config['UPLOAD_FOLDER'], filename)
-                print(f"[IMAGE] Saving to: {filepath}")
-                job_image.save(filepath)
-                print(f"[IMAGE] Saved successfully. File size: {os.path.getsize(filepath)} bytes")
-                
-                # Provide the original image to be displayed in the results unconditionally
-                processed_image_url = url_for("uploaded_file", filename=filename)
-                
-                print("[IMAGE] Starting OCR extraction...")
-                extracted = extract_text_from_image(filepath)
-                print(f"[IMAGE] OCR result: {'SUCCESS - ' + str(len(extracted)) + ' chars' if extracted else 'FAILED (None)'}")
+                extracted, processed_image_url = read_screenshot(
+                    job_image.stream, ["payment", "upfront", "whatsapp", "urgent", "fee", "deposit", "registration"]
+                )
                 if extracted:
                     job_input = extracted
                     scan_source = "ocr"
-                    print(f"[IMAGE] Using extracted text as job_input ({len(job_input)} chars)")
+                elif not job_input:
+                    error = "Could not extract text from the screenshot. Please paste the text instead."
+            except ValueError as exc:
+                error = str(exc)
 
-                    # Highlight keywords in the screenshot image
-                    keywords_to_highlight = [
-                        "upfront", "bitcoin", "western union", "wire transfer", "gift card",
-                        "urgent", "immediate", "immediate start", "no interview", "no experience",
-                        "guaranteed income", "quick money", "easy money", "risk-free",
-                        "itunes card", "no cv needed", "act now", "don't delay", "limited time",
-                        "whatsapp", "telegram", "cash app", "venmo", "paypal", "crypto",
-                        "security deposit", "starter kit", "equipment fee", "reshipping"
-                    ]
-                    processed_filename = f"processed_{datetime.now().strftime('%Y%m%d%H%M%S%f')}.png"
-                    processed_path = os.path.join(app.config['UPLOAD_FOLDER'], processed_filename)
-                    if highlight_keywords_in_image(filepath, keywords_to_highlight, processed_path):
-                        if os.path.exists(processed_path):
-                            processed_image_url = url_for("uploaded_file", filename=processed_filename)
-                else:
-                    print("[IMAGE] OCR returned no text")
-                    if not job_input: # Only show error if no text was provided at all
-                        error = "Could not extract text from image. Please paste text instead."
-                        print(f"[IMAGE] Setting error: {error}")
-            except ValueError as e:
-                error = str(e)
-                print(f"[IMAGE] VALIDATION ERROR: {error}")
-            except Exception as e:
-                error = f"Error processing image: {str(e)}"
-                print(f"[IMAGE] EXCEPTION: {error}")
-
-        is_protected_url = False
-        if job_input:
-            if job_input.startswith("http://") or job_input.startswith("https://"):
-                url_lower = job_input.lower()
-                protected_platforms = ["linkedin.com", "indeed.com", "glassdoor.com"]
-                if any(plat in url_lower for plat in protected_platforms):
-                    print("Protected Platform Detected:", job_input)
-                    
-                    fallback_result = {
-                        "prediction": "SUSPICIOUS",
-                        "confidence": 60,
-                        "risk": 30,
-                        "category": "âš ï¸ Limited Analysis (Protected Platform)",
-                        "fraud_risk_score": 30,
-                        "reasons": [
-                            "This platform blocks automated scraping",
-                            "Unable to extract full job content"
-                        ],
-                        "suggestions": [
-                            "Copy and paste the full job description for accurate analysis",
-                            "Avoid relying only on URL-based scans"
-                        ],
-                        "engine": "Platform-Guard"
-                    }
-
-                    if "linkedin.com" in url_lower:
-                        try:
-                            scraped_url = job_input
-                            text = scrape_url_text(job_input)
-                            if is_valid_job_text(text):
-                                print("[LinkedIn] Valid job content extracted")
-                                job_input = text
-                                metadata["source"] = "linkedin"
-                                scan_source = "linkedin"
-                            else:
-                                raise Exception("Invalid LinkedIn content")
-                        except Exception as e:
-                            is_protected_url = True
-                            scraped_url = job_input
-                            job_input = "Protected Platform URL: " + job_input
-                            scan_source = "linkedin"
-                            result = fallback_result
-                    else:
-                        is_protected_url = True
-                        scraped_url = job_input
-                        job_input = "Protected Platform URL: " + job_input
-                        scan_source = "url"
-                        result = fallback_result
-                else:
-                    try:
-                        scraped_url = job_input
-                        job_input = scrape_url_text(job_input)
-                        scan_source = "url"
-                    except Exception as e:
-                        error = str(e)
-                        job_input = None # Stop analysis if scraping failed (e.g. LinkedIn Security Check)
+        if job_input and len(job_input) > 20000:
+            error = "Paste a job description under 20,000 characters."
+            job_input = None
+        if job_input and scan_source != "ocr" and job_input.split()[0] == job_input and job_input.startswith(("http://", "https://")):
+            try:
+                scraped_url = job_input
+                job_input = scrape_url_text(job_input)
+                scan_source = "url"
+                if not job_input:
+                    raise ValueError("No job text was found. Please paste the description instead.")
+            except ValueError as exc:
+                error, job_input = str(exc), None
+            except Exception:
+                error, job_input = "Could not read that link. Please paste the job description instead.", None
 
         if job_input:
-            if is_protected_url:
-                pass # result is already populated with the protected platform response
-            else:
-                # Bypass cache for URLs to ensure deep, fresh analysis every time
-                cached = _get_cached(job_input) if not scraped_url else None
-                if cached:
-                    result = cached
-                else:
-                    result = analyze_job_description(job_input, metadata)
-                    # Only cache valid analyses â€” never cache INVALID or URL-based responses
-                    if result.get("prediction") != "INVALID" and not scraped_url:
-                        _set_cache(job_input, result)
-                result = polish_analysis_result(result)
+            result = polish_analysis_result(analyze_job_description(job_input, metadata))
 
             prediction  = result.get("prediction")
             confidence  = result.get("confidence", 50)
@@ -1796,7 +1517,6 @@ def home():
                 highlighted_text = sanitize_highlighted_text(job_input, keywords_to_highlight)
 
                 # Persist history â€” only for valid FAKE/SUSPICIOUS/REAL results
-                history = load_history(current_user.username)
                 history_entry = {
                     "input_text": job_input[:120] + ("..." if len(job_input) > 120 else ""),
                     "prediction": prediction, "confidence": confidence,
@@ -1804,13 +1524,11 @@ def home():
                     "source": scan_source,
                     "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M")
                 }
-                history.insert(0, history_entry)
-                save_history(current_user.username, history)
-                save_scan_to_db(current_user.username, history_entry)
+                save_scan(current_user.username, history_entry)
         elif request.method == "POST" and not error:
             error = "Please enter a job description or upload an image"
 
-    return render_template("index.html",
+    return render_template("index.html", external_analysis=bool(os.environ.get("NVIDIA_API_KEY")),
         prediction=prediction, confidence=confidence, risk=risk,
         category=category, reasons=reasons, suggestions=suggestions,
         highlighted_text=highlighted_text, processed_image_url=processed_image_url, error=error,
@@ -1839,44 +1557,39 @@ def home():
     )
 
 @app.route("/login", methods=["GET", "POST"])
+@limiter.limit("10 per minute", methods=["POST"])
 def login():
     if current_user.is_authenticated:
         return redirect(url_for("home"))
 
     error = None
     if request.method == "POST":
-        username = request.form.get("username", "").strip()
-        password = request.form.get("password", "").strip()
+        username = request.form.get("username", "").strip().lower()
+        password = request.form.get("password", "")
 
-        if not username or not password:
-            error = "Please enter both username and password."
-        elif not user_exists(username):
-            error = "User not found. Please sign up first."
-        elif not verify_user(username, password):
-            error = "Incorrect password. Please try again."
+        if not re.fullmatch(r"[a-z0-9_-]{3,32}", username) or not 10 <= len(password) <= 128 or not verify_user(username, password):
+            error = "Incorrect username or password."
         else:
             session.clear()
-            login_user(User(username), remember=True)
-            return redirect(request.args.get('next') or url_for("home"))
+            login_user(User(username), remember=False)
+            return redirect(url_for("home"))
 
     return render_template("login.html", error=error)
 
 @app.route("/feedback", methods=["POST"])
+@limiter.limit("10 per minute")
 @login_required
 def feedback():
-    """Endpoint for the LLM to 'learn' from user corrections."""
-    text = request.form.get("text", "")
-    correction = request.form.get("correction", "")
+    correction = request.form.get("correction", "").upper()
     notes = request.form.get("notes", "")
-    
-    from flask import jsonify
-    if text and correction:
-        save_feedback(text, correction, notes)
-        return jsonify({"status": "success", "message": "SafeRecruit AI has learned from this report."})
-    
-    return jsonify({"status": "error", "message": "Invalid feedback data."}), 400
+    if correction not in {"REAL", "SUSPICIOUS", "FAKE"}:
+        return jsonify(status="error", message="Select a valid verdict."), 400
+    save_feedback(current_user.username, correction, notes)
+    return jsonify(status="success", message="Feedback saved for review.")
+
 
 @app.route("/signup", methods=["GET", "POST"])
+@limiter.limit("5 per minute", methods=["POST"])
 def signup():
     if current_user.is_authenticated:
         return redirect(url_for("home"))
@@ -1885,17 +1598,17 @@ def signup():
     success = None
 
     if request.method == "POST":
-        username = request.form.get("username", "").strip()
-        password = request.form.get("password", "").strip()
-        confirm_password = request.form.get("confirm_password", "").strip()
+        username = request.form.get("username", "").strip().lower()
+        password = request.form.get("password", "")
+        confirm_password = request.form.get("confirm_password", "")
 
         # Validation
         if not username or not password:
             error = "Please fill in all fields."
-        elif len(username) < 3:
-            error = "Username must be at least 3 characters."
-        elif len(password) < 6:
-            error = "Password must be at least 6 characters."
+        elif not re.fullmatch(r"[a-z0-9_-]{3,32}", username):
+            error = "Use 3–32 letters, numbers, underscores, or hyphens."
+        elif not 10 <= len(password) <= 128:
+            error = "Use a password of 10–128 characters."
         elif password != confirm_password:
             error = "Passwords do not match."
         elif user_exists(username):
@@ -1905,7 +1618,7 @@ def signup():
             if register_user(username, password):
                 success = "Account created successfully! Please login."
                 session.clear()
-                login_user(User(username), remember=True)
+                login_user(User(username), remember=False)
                 return redirect(url_for("home"))
             else:
                 error = "Registration failed. Please try again."
@@ -1913,7 +1626,7 @@ def signup():
     return render_template("signup.html", error=error, success=success)
 
 # âœ… BUG FIX: redirect to /login (not /home which needs auth)
-@app.route("/logout")
+@app.post("/logout")
 @login_required
 def logout():
     logout_user()
@@ -1939,30 +1652,28 @@ def dashboard():
 
 # ===== CHROME EXTENSION API ENDPOINT =====
 @app.route("/api/analyze", methods=["POST"])
+@csrf.exempt
 @limiter.limit("20 per minute")
 def api_analyze():
     """API endpoint for the Chrome extension to submit job text for analysis."""
-    from flask import jsonify
 
+    token = os.environ.get("EXTENSION_API_TOKEN", "")
+    if not token:
+        return jsonify(error="The extension API is not enabled."), 404
+    supplied = request.headers.get("Authorization", "")
+    if not secrets.compare_digest(supplied.encode(), f"Bearer {token}".encode()):
+        return jsonify(error="Unauthorized."), 401
+    data = request.get_json(silent=True)
+    raw = data.get("text") if isinstance(data, dict) else None
+    if not isinstance(raw, str) or not 1 <= len(raw.strip()) <= 20000:
+        return jsonify(error="Provide between 1 and 20,000 characters of job text."), 400
     try:
-        data = request.get_json() or {}
-        text = data.get("text", "").strip()
-        
-        if not text:
-            return jsonify({"error": "No job text provided. Please try again."}), 400
-
-        metadata = {"source": "linkedin_extension"}
-
-        result = polish_analysis_result(analyze_job_description(text, metadata=metadata))
-        
-        # Override engine for clarity
-        result["engine"] = "Extension + AI Pipeline"
-        
+        result = polish_analysis_result(analyze_job_description(raw.strip(), metadata={"source": "extension"}))
         return jsonify(result)
+    except Exception as exc:
+        app.logger.warning("Extension analysis failed (%s).", type(exc).__name__)
+        return jsonify(error="Analysis failed."), 500
 
-    except Exception as e:
-        print(f"[API Error] {e}")
-        return jsonify({"error": "Analysis failed", "details": str(e)}), 500
 
 
 # ===== NEXT.JS FRONTEND JSON API ENDPOINTS =====
@@ -1971,7 +1682,6 @@ def api_analyze():
 @login_required
 def api_history():
     """Return current user's scan history as JSON for the Next.js frontend."""
-    from flask import jsonify
     data = load_history(current_user.username)
     return jsonify(data)
 
@@ -1980,10 +1690,9 @@ def api_history():
 @login_required
 def api_stats():
     """Return aggregated stats as JSON from SQLite scan history."""
-    from flask import jsonify
     return jsonify(load_dashboard_stats(current_user.username))
 
 
 
 if __name__ == "__main__":
-    app.run(debug=os.environ.get("FLASK_DEBUG") == "1")
+    app.run(debug=not PRODUCTION and os.environ.get("FLASK_DEBUG") == "1")

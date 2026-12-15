@@ -30,10 +30,13 @@
                 <span class="item-icon">📋</span>
                 <span class="item-text">History</span>
             </a>
-            <a href="{{ url_for('logout') }}" class="floating-item logout-item" data-label="Logout">
+            <form method="POST" action="{{ url_for('logout') }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="floating-item logout-item" data-label="Logout">
                 <span class="item-icon">🚪</span>
                 <span class="item-text">Logout</span>
-            </a>
+                </button>
+            </form>
         </nav>
     </div>
 
@@ -67,6 +70,10 @@
         </div>
     </div>
 
+    {% if external_analysis %}
+    <p class="privacy-note" style="text-align:center">AI analysis may send excerpts to NVIDIA. Remove names, contact details, and other personal information before scanning.</p>
+    {% endif %}
+
     {% if error %}
     <div class="error-box" style="position: fixed; bottom: 110px; left: 50%; transform: translateX(-50%); width: min(780px, 88%); z-index: 1001; text-align: center; padding: 14px 20px; border-radius: 16px; font-weight: 600; animation: fadeUp 0.5s ease;">
         ⚠️ {{ error }}
@@ -74,6 +81,7 @@
     {% endif %}
 
     <form method="POST" action="/" id="jobForm" enctype="multipart/form-data" class="home-chatbox">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <!-- Image thumbnail preview area -->
         <div id="imagePreview" class="img-preview-row" style="display: none; padding-bottom: 12px; margin-bottom: 12px; border-bottom: 1px solid rgba(255,255,255,0.1);">
             <div style="position: relative; display: inline-block;">
@@ -84,7 +92,7 @@
         </div>
 
         <div class="chatbox-input-row">
-            <input type="file" name="job_image" id="jobImageInput" accept="image/*" hidden>
+            <input type="file" name="job_image" id="jobImageInput" accept="image/png,image/jpeg,image/webp" hidden>
 
             <button type="button" class="chatbox-icon-btn" onclick="document.getElementById('jobImageInput').click()">
                 <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -95,8 +103,8 @@
                 </svg>
             </button>
 
-            <textarea id="jobInput" name="job_input" class="chatbox-textarea" rows="1"
-                placeholder="Paste a job URL or job description here..."
+            <textarea id="jobInput" name="job_input" class="chatbox-textarea" rows="1" maxlength="20000"
+                placeholder="Paste a public HTTPS job link or description..."
                 oninput="autoResize(this)">{{ original_text }}</textarea>
 
             <button type="submit" id="analyzeBtn" class="chatbox-send-btn">
@@ -682,7 +690,7 @@ Verified by SafeRecruit AI Forensic Engine
             }
 
             const formData = new FormData();
-            formData.append('text', originalText);
+            formData.append('csrf_token', document.querySelector('#jobForm [name=csrf_token]').value);
             formData.append('correction', correction);
             formData.append('notes', notes);
 
@@ -690,7 +698,10 @@ Verified by SafeRecruit AI Forensic Engine
                 method: 'POST',
                 body: formData
             })
-                .then(response => response.json())
+                .then(response => {
+                    if (!response.ok) throw new Error('Feedback could not be saved.');
+                    return response.json();
+                })
                 .then(data => {
                     document.getElementById('feedbackInitial').style.display = 'none';
                     document.getElementById('correctionForm').style.display = 'none';

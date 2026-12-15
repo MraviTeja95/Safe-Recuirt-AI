@@ -27,12 +27,14 @@ def configure_limiter(app):
 
         return Limiter(key_func=get_remote_address, app=app, default_limits=[])
     except Exception as exc:
-        app.logger.warning("Flask-Limiter unavailable; /api/analyze rate limiting disabled: %s", exc)
+        if app.config.get("SESSION_COOKIE_SECURE"):
+            raise RuntimeError("Rate limiting must be available in production.") from exc
+        app.logger.warning("Flask-Limiter unavailable in local development.")
         return NoopLimiter()
 
 
 def startup_validation(app):
-    optional = ["easyocr", "PIL", "pytesseract", "flask_limiter"]
+    optional = ["PIL", "pytesseract", "flask_limiter"]
     missing = [pkg for pkg in optional if importlib.util.find_spec(pkg) is None]
     if missing:
         app.logger.warning("Optional dependency check: missing %s", ", ".join(missing))

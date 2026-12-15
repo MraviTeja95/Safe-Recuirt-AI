@@ -112,8 +112,8 @@ Final Risk Score + Explanation
 ```bash
 git clone <your-repo>
 cd SafeRecruit-AI
-pip install -r requirements.txt
-python app.py
+pip install -r requirements-production.txt
+python web_app/app.py
 ```
 
 Open:
@@ -123,6 +123,8 @@ http://127.0.0.1:5000/
 ```
 
 ---
+
+See [Deployment notes](DEPLOYMENT.md) for the Render/Neon setup and required secrets. Install Tesseract for screenshot OCR.
 
 ## 🔒 Security Notes
 

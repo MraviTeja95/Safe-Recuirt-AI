@@ -27,6 +27,7 @@
             {% endif %}
 
             <form method="POST" id="loginForm">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
                 <!-- Username -->
                 <div class="field-group">
