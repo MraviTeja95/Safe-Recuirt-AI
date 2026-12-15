@@ -70,6 +70,17 @@ class GuestScanner(unittest.TestCase):
         self.assertIn(b"Screenshot Analysis", r.data)
         self.assertIn(b"data:image/jpeg;base64,", r.data)
 
+    def test_rule_based_result_omits_scores_it_cannot_compute(self):
+        posting = ("Example company is hiring a software engineer. The role requires Python, testing, "
+                   "and teamwork. Salary is published on the company hiring page, and applicants "
+                   "should apply through that portal after reading the full responsibilities and qualifications.")
+        result = self.scan({"job_input": posting})
+        self.assertEqual(result.status_code, 200)
+        self.assertIn(b"Analysis results", result.data)
+        self.assertIn(b"Rule-based", result.data)
+        self.assertNotIn(b"Multi-Agent Consensus", result.data)
+        self.assertNotIn(b"View History", result.data)
+
     def test_csrf_token_still_required_for_visitor_submissions(self):
         r = self.client.post("/", base_url=BASE, headers={"Referer": BASE+"/"}, data={"job_input": TEXT})
         self.assertEqual(r.status_code, 400)

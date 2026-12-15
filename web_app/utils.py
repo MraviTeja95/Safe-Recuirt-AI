@@ -51,7 +51,7 @@ def validate_image_upload(file_storage):
         return None, "Only PNG, JPG, JPEG, and WEBP screenshots are supported."
 
     mime = (file_storage.mimetype or "").lower()
-    if mime and mime not in ALLOWED_IMAGE_MIMES:
+    if mime and mime != "application/octet-stream" and mime not in ALLOWED_IMAGE_MIMES:
         return None, "Uploaded file does not look like a supported image."
 
     stream = file_storage.stream

@@ -1549,7 +1549,8 @@ def home():
         elif request.method == "POST" and not error:
             error = "Please enter a job description or upload an image"
 
-    return render_template("index.html", guest_mode=GUEST_MODE, external_analysis=(
+    return render_template("index.html", guest_mode=GUEST_MODE,
+        analysis_engine=result.get("engine") or "Rule-based", external_analysis=(
         bool(os.environ.get("NVIDIA_API_KEY")) and (not GUEST_MODE or os.environ.get("ENABLE_GUEST_NVIDIA") == "1")
     ),
         prediction=prediction, confidence=confidence, risk=risk,

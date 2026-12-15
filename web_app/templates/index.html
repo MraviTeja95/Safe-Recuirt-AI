@@ -8,10 +8,10 @@
     <title>SafeRecruit AI - Fake Job Detection</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=201">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&family=Space+Grotesk:wght@700;800&family=Outfit:wght@400;700&display=swap" rel="stylesheet">
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <link rel="stylesheet" href="{{ url_for('static', filename='scanner.css') }}?v=1">
 </head>
 
-<body class="main-page ai-theme {% if not prediction %}home-view{% endif %}">
+<body class="main-page scanner-page ai-theme {% if not prediction %}home-view{% endif %}">
 
     {% if not guest_mode %}
     <!-- Floating Expandable Menu -->
@@ -53,7 +53,7 @@
     <!-- RESTORED OLD UI - EXACTLY AS SCREENSHOT -->
     <h1 class="hero-logo animate-shiny-text" style="color: #111827 !important; text-align: center; margin-bottom: 30px;">SafeRecruit AI</h1>
 
-    <p class="section-copy" style="text-align:center; margin: 0 auto 16px; max-width: 42rem;">
+    <p class="scanner-intro" style="text-align:center; max-width:42rem;">
         Paste a job description or public HTTPS link, or upload a screenshot.
         {% if guest_mode %}No sign-in. Your scans are not saved to an account.{% endif %}
     </p>
@@ -63,7 +63,7 @@
     {% endif %}
 
     {% if error %}
-    <div class="error-box" style="position: fixed; bottom: 110px; left: 50%; transform: translateX(-50%); width: min(780px, 88%); z-index: 1001; text-align: center; padding: 14px 20px; border-radius: 16px; font-weight: 600; animation: fadeUp 0.5s ease;">
+    <div class="scanner-error" role="alert">
         ⚠️ {{ error }}
     </div>
     {% endif %}
@@ -74,7 +74,7 @@
         <div id="imagePreview" class="img-preview-row" style="display: none; padding-bottom: 12px; margin-bottom: 12px; border-bottom: 1px solid rgba(255,255,255,0.1);">
             <div style="position: relative; display: inline-block;">
                 <img id="imgPreviewThumb" src="" style="height: 60px; width: 60px; object-fit: cover; border-radius: 8px; border: 1px solid rgba(255,255,255,0.2);">
-                <button type="button" id="imgRemoveBtn" class="img-thumb-remove" style="position: absolute; top: -8px; right: -8px; background: #ef4444; color: white; border: none; border-radius: 50%; width: 20px; height: 20px; cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 12px;">×</button>
+                <button type="button" id="imgRemoveBtn" class="img-thumb-remove" aria-label="Remove screenshot" style="position: absolute; top: -8px; right: -8px; background: #ef4444; color: white; border: none; border-radius: 50%; width: 20px; height: 20px; cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 12px;">×</button>
             </div>
             <span id="imgFileName" class="img-file-name" style="margin-left: 12px; font-size: 0.85rem; color: #94a3b8;"></span>
         </div>
@@ -89,6 +89,7 @@
                     <circle cx="8.5" cy="8.5" r="1.5"></circle>
                     <polyline points="21 15 16 10 5 21"></polyline>
                 </svg>
+                <span class="scanner-mobile-only">Screenshot</span>
             </button>
 
             <textarea id="jobInput" name="job_input" aria-label="Job description or link" class="chatbox-textarea" rows="1" maxlength="20000"
@@ -99,9 +100,14 @@
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
                     <path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/>
                 </svg>
+                <span class="scanner-mobile-only">Analyze job</span>
             </button>
         </div>
     </form>
+    <details class="scanner-help scanner-mobile-only">
+        <summary>How to use the scanner</summary>
+        <p>Paste a job post, add a public HTTPS link, or attach a screenshot. Tap Analyze job to check for warning signs.</p>
+    </details>
     
     {% else %}
         <section class="results-section" aria-label="Analysis results">
@@ -169,7 +175,7 @@
             {% if fraud_risk_score is defined and fraud_risk_score is not none %}
             <div class="analysis-card llm-metrics-card">
                 <h3><span class="section-icon" aria-hidden="true">&#129302;</span>Intelligence Dashboard
-                    <span class="llm-badge">Multi-Agent Consensus (8B + 70B)</span>
+                    <span class="llm-badge">{{ analysis_engine }}</span>
                 </h3>
                 <div class="metrics-grid">
 
@@ -186,6 +192,7 @@
                         </div>
                     </div>
 
+                    {% if financial_trap_index is not none %}
                     <div class="metric-item">
                         <div class="metric-header">
                             <span class="metric-label">&#128176; Financial Trap Index</span>
@@ -198,7 +205,9 @@
                             </div>
                         </div>
                     </div>
+                    {% endif %}
 
+                    {% if credibility_score is not none %}
                     <div class="metric-item">
                         <div class="metric-header">
                             <span class="metric-label">&#9989; Credibility Score</span>
@@ -210,6 +219,7 @@
                             <div class="metric-bar-fill metric-fill-safe" style="width: {{ credibility_score }}%"></div>
                         </div>
                     </div>
+                    {% endif %}
 
 
 
@@ -421,6 +431,7 @@
                     <span aria-hidden="true">&#128424;</span>
                     <span>Save as PDF</span>
                 </button>
+                {% if not guest_mode %}
                 <a href="/history" class="btn-secondary">
                     <span aria-hidden="true">&#128203;</span>
                     <span>View History</span>
@@ -429,13 +440,14 @@
                     <span aria-hidden="true">&#128200;</span>
                     <span>Intelligence Dashboard</span>
                 </a>
+                {% endif %}
             </div>
         </section>
         {% endif %}
     </main>
 
     <!-- Modern Searching Loader — FULL SCREEN CENTERED -->
-    <div id="loader" class="searching-overlay" style="display: none;" aria-live="polite">
+    <div id="loader" class="searching-overlay" style="display: none;" role="status" aria-live="polite">
         <div class="loader-content">
             <div class="pulse-loader">
                 <div class="pulse-dot"></div>
@@ -473,7 +485,7 @@
         }
     </script>
 
-    <script src="{{ url_for('static', filename='script.js') }}?v=200"></script>
+    <script src="{{ url_for('static', filename='script.js') }}?v=201"></script>
     <script>
         function toggleGuide() {
             const popup = document.getElementById('guidePopup');
@@ -481,69 +493,7 @@
         }
 
 
-        // === Image Thumbnail Preview (ChatGPT-style) ===
-        (function () {
-            var previewArea = document.getElementById('imagePreview');
-            var thumbEl = document.getElementById('imgPreviewThumb');
-            var nameEl = document.getElementById('imgFileName');
-            var removeBtn = document.getElementById('imgRemoveBtn');
-            var inputEl = document.getElementById('jobImageInput');
 
-            function showPreview(file) {
-                if (!file || !previewArea || !thumbEl) return;
-                if (file.type.startsWith('image/')) {
-                    var reader = new FileReader();
-                    reader.onload = function (e) {
-                        thumbEl.src = e.target.result;
-                        if (nameEl) nameEl.textContent = file.name.length > 25 ? file.name.slice(0, 22) + '...' : file.name;
-                        previewArea.style.display = 'flex'; 
-                    };
-                    reader.readAsDataURL(file);
-                }
-            }
-
-            function hidePreview() {
-                if (previewArea) previewArea.style.display = 'none';
-                if (thumbEl) thumbEl.src = '';
-                if (nameEl) nameEl.textContent = '';
-                if (inputEl) inputEl.value = '';
-            }
-
-            // Attach change listeners
-            if (inputEl) {
-                inputEl.addEventListener('change', function () {
-                    if (this.files && this.files[0]) showPreview(this.files[0]);
-                });
-            }
-
-            // Remove button
-            if (removeBtn) {
-                removeBtn.addEventListener('click', function (e) {
-                    e.preventDefault();
-                    hidePreview();
-                });
-            }
-
-            // Support pasting images (Ctrl+V / Cmd+V)
-            document.addEventListener('paste', function (e) {
-                var items = (e.clipboardData || e.originalEvent.clipboardData).items;
-                for (var i = 0; i < items.length; i++) {
-                    if (items[i].type.indexOf('image/') === 0) {
-                        var file = items[i].getAsFile();
-                        if (file && inputEl) {
-                            var dt = new DataTransfer();
-                            dt.items.add(file);
-                            inputEl.files = dt.files;
-                            showPreview(file);
-                        }
-                        break;
-                    }
-                }
-            });
-
-            // Make clearUpload globally available
-            window.clearUpload = hidePreview;
-        })();
 
         function toggleMenu(btn) {
             const menu = document.getElementById('profileMenu');

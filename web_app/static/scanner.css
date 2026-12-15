@@ -1,0 +1,233 @@
+/* Scanner-specific responsive layer. Leave the legacy account pages alone. */
+.scanner-page .scanner-mobile-only { display: none; }
+
+.scanner-page .scanner-error {
+  width: min(100%, 45rem);
+  margin: 0 auto;
+  padding: 12px 16px;
+  color: #9f1239;
+  background: #fff1f2;
+  border: 1px solid #fecdd3;
+  border-radius: 12px;
+}
+
+.scanner-page .btn-secondary:focus-visible,
+.scanner-page .chatbox-icon-btn:focus-visible,
+.scanner-page .chatbox-send-btn:focus-visible,
+.scanner-page .scanner-help summary:focus-visible {
+  outline: 3px solid #2563eb !important;
+  outline-offset: 3px;
+}
+
+@media (max-width: 767px) {
+  body.scanner-page.main-page {
+    display: block !important;
+    height: auto !important;
+    min-height: 100vh !important;
+    min-height: 100dvh !important;
+    overflow: visible !important;
+    padding: 0 !important;
+    background: radial-gradient(ellipse at top, #eaf2ff 0, #f7faff 20rem, #f5f7fb 100%) !important;
+    color: #101b30 !important;
+  }
+
+  body.scanner-page.main-page main.container {
+    display: block !important;
+    box-sizing: border-box !important;
+    min-width: 0 !important;
+    min-height: 0 !important;
+    width: 100% !important;
+    max-width: 40rem !important;
+    padding: max(24px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right))
+      max(28px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left)) !important;
+    margin: 0 auto !important;
+  }
+
+  .scanner-page #waveCanvas,
+  .scanner-page .guide-widget-container { display: none !important; }
+
+  .scanner-page .hero-logo {
+    font-family: system-ui, sans-serif !important;
+    font-size: clamp(1.75rem, 7.4vw, 2.75rem) !important;
+    line-height: 1.14 !important;
+    letter-spacing: -0.045em !important;
+    text-transform: none !important;
+    margin: 0 0 10px !important;
+    text-shadow: none !important;
+    animation: none !important;
+    color: #10213b !important;
+    -webkit-text-fill-color: currentColor !important;
+  }
+  .scanner-page .scanner-intro {
+    max-width: 30rem;
+    margin: 0 auto 20px;
+    text-align: center;
+    color: #45536b;
+    font-size: 1rem;
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+  }
+  .scanner-page .scanner-error { margin: 0 0 12px; font-size: 0.95rem; }
+
+  .scanner-page #jobForm.home-chatbox {
+    position: static !important;
+    inset: auto !important;
+    transform: none !important;
+    box-sizing: border-box !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: none !important;
+    padding: 14px !important;
+    border-radius: 20px !important;
+    border: 1px solid #dae5f4 !important;
+    background: #fff !important;
+    box-shadow: 0 10px 28px rgba(28, 49, 90, 0.09) !important;
+    backdrop-filter: none !important;
+    z-index: auto !important;
+  }
+  .scanner-page #jobForm.home-chatbox .chatbox-input-row {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    box-sizing: border-box !important;
+    gap: 10px !important;
+    padding: 0 !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+  }
+
+  .scanner-page #jobInput {
+    grid-column: 1 / -1;
+    grid-row: 1;
+    box-sizing: border-box !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    min-height: 124px !important;
+    max-height: 230px !important;
+    font-family: system-ui, sans-serif !important;
+    font-size: 16px !important;
+    line-height: 1.45 !important;
+    padding: 12px !important;
+    border: 1px solid #cad7ea !important;
+    border-radius: 12px !important;
+    background: #f8faff !important;
+  }
+  .scanner-page #jobInput:focus {
+    outline: 2px solid #2563eb !important;
+    outline-offset: 1px;
+  }
+  .scanner-page #jobInput::placeholder { color: #5d6d86 !important; }
+
+  .scanner-page .chatbox-icon-btn,
+  .scanner-page .chatbox-send-btn {
+    grid-row: 2;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 6px !important;
+    box-sizing: border-box;
+    width: 100% !important;
+    min-width: 0 !important;
+    height: auto !important;
+    min-height: 48px !important;
+    padding: 7px 6px !important;
+    border-radius: 12px !important;
+    font-size: 0.875rem !important;
+    font-weight: 700 !important;
+    line-height: 1.2 !important;
+    transition: none !important;
+    transform: none !important;
+    animation: none !important;
+    white-space: normal !important;
+    text-align: center;
+  }
+  .scanner-page .chatbox-icon-btn {
+    grid-column: 1;
+    background: #eef4ff !important;
+    color: #144488 !important;
+    border: 1px solid #d1def5 !important;
+  }
+  .scanner-page .chatbox-send-btn {
+    grid-column: 2;
+    background: #1d4ed8 !important;
+    color: #fff !important;
+  }
+  .scanner-page .chatbox-send-btn:disabled { opacity: .65; }
+  .scanner-page .chatbox-input-row button svg { width: 18px; height: 18px; flex: 0 0 18px; }
+  .scanner-page .scanner-mobile-only { display: inline; }
+
+  .scanner-page #imagePreview {
+    min-width: 0;
+    align-items: center;
+    gap: 10px;
+  }
+  .scanner-page #imgFileName {
+    min-width: 0;
+    margin: 0 !important;
+    color: #45536b !important;
+    overflow-wrap: anywhere;
+  }
+  .scanner-page #imgRemoveBtn {
+    min-width: 44px;
+    min-height: 44px;
+    position: static !important;
+    margin-left: 6px;
+    vertical-align: middle;
+  }
+  .scanner-page .scanner-help.scanner-mobile-only {
+    display: block;
+    margin: 15px 0 0;
+    color: #45536b;
+  }
+  .scanner-page .scanner-help summary {
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    width: max-content;
+    max-width: 100%;
+    color: #144488;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .scanner-page .results-section,
+  .scanner-page .result-card,
+  .scanner-page .analysis-card,
+  .scanner-page .result-header,
+  .scanner-page .scraped-url-badge {
+    min-width: 0 !important;
+    max-width: 100% !important;
+    box-sizing: border-box;
+    overflow-wrap: anywhere;
+  }
+  .scanner-page .results-section { margin: 0 !important; padding: 0 !important; }
+  .scanner-page .result-card,
+  .scanner-page .analysis-card { padding: 16px !important; border-radius: 18px !important; backdrop-filter: none !important; }
+  .scanner-page .result-main { align-items: flex-start; min-width: 0; gap: 8px !important; }
+  .scanner-page .result-header { display: flex !important; flex-wrap: wrap; gap: 8px; }
+  .scanner-page .result-title { font-size: clamp(1.25rem, 5.5vw, 1.6rem) !important; }
+  .scanner-page .verdict-main,
+  .scanner-page .llm-badge,
+  .scanner-page .url-text { max-width: 100%; white-space: normal !important; overflow-wrap: anywhere; }
+  .scanner-page .result-stats { display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px !important; }
+  .scanner-page .result-stats .stat { min-width: 0 !important; padding: 8px !important; }
+  .scanner-page .metrics-grid,
+  .scanner-page .forensic-grid,
+  .scanner-page .match-grid { grid-template-columns: minmax(0, 1fr) !important; gap: 10px !important; }
+  .scanner-page .metric-header { flex-wrap: wrap; gap: 4px 8px; }
+  .scanner-page .result-image { display: block; width: auto; max-width: 100%; height: auto; }
+  .scanner-page .text-preview,
+  .scanner-page .reason-text,
+  .scanner-page .tip-item { overflow-wrap: anywhere; word-break: normal; }
+  .scanner-page .fade-in { animation: none !important; opacity: 1 !important; }
+  .scanner-page .action-buttons { display: grid !important; grid-template-columns: minmax(0, 1fr); gap: 8px !important; }
+  .scanner-page .action-buttons .btn-secondary { min-width: 0; width: 100%; min-height: 46px; justify-content: center; white-space: normal; }
+  .scanner-page .loader-content { width: min(90%, 23rem); max-width: 100%; padding: 14px; box-sizing: border-box; text-align: center; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scanner-page #waveCanvas { display: none !important; }
+}

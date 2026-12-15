@@ -1,5 +1,4 @@
 document.addEventListener("DOMContentLoaded", function () {
-    console.log("[SafeRecruit] UI Restored to Stable Mode.");
     if (typeof initWaveBackground === "function") {
         initWaveBackground();
     }
@@ -29,16 +28,6 @@ document.addEventListener("DOMContentLoaded", function () {
     // Form Submit Logic — DOES NOT block form submission (no preventDefault)
     if (form) {
         form.addEventListener("submit", function () {
-            console.log("[SafeRecruit] Form submitting...");
-            console.log("[SafeRecruit] Has text:", textarea ? textarea.value.trim().length > 0 : false);
-
-            var fileInput = document.getElementById("jobImageInput");
-            console.log("[SafeRecruit] Has image:", fileInput && fileInput.files.length > 0);
-            if (fileInput && fileInput.files.length > 0) {
-                console.log("[SafeRecruit] Image name:", fileInput.files[0].name);
-                console.log("[SafeRecruit] Image size:", fileInput.files[0].size, "bytes");
-            }
-
             // Show loader overlay
             if (loader) {
                 loader.style.display = "flex";
@@ -56,8 +45,6 @@ document.addEventListener("DOMContentLoaded", function () {
             if (loaderText) {
                 const messages = [
                     "Analyzing job content...",
-                    "Checking company verification...",
-                    "Running AI model...",
                     "Scanning for fraud patterns...",
                     "Finalizing forensic report..."
                 ];
@@ -79,6 +66,17 @@ document.addEventListener("DOMContentLoaded", function () {
         });
     }
 
+    window.addEventListener("pageshow", (event) => {
+        if (!event.persisted) return;
+        if (loader) loader.style.display = "none";
+        if (button) {
+            button.disabled = false;
+            button.classList.remove("is-loading");
+            button.removeAttribute("aria-busy");
+        }
+        if (window._loaderInterval) clearInterval(window._loaderInterval);
+    });
+
     // ===== IMAGE PREVIEW LOGIC =====
     const jobImageInput = document.getElementById("jobImageInput");
     const imagePreview = document.getElementById("imagePreview");
@@ -91,7 +89,7 @@ document.addEventListener("DOMContentLoaded", function () {
             const file = this.files[0];
             if (file) {
                 const allowed = ["image/png", "image/jpeg", "image/webp"];
-                if (!allowed.includes(file.type) || file.size > 8 * 1024 * 1024) {
+                if ((file.type && !allowed.includes(file.type)) || !/\.(png|jpe?g|webp)$/i.test(file.name) || file.size > 8 * 1024 * 1024) {
                     alert("Please upload a PNG, JPG, JPEG, or WEBP screenshot under 8 MB.");
                     this.value = "";
                     imagePreview.style.display = "none";
@@ -210,7 +208,7 @@ window.initWaveBackground = function() {
 
     console.log("Wave background initialized");
 
-    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce), (max-width: 767px)").matches;
     if (reduceMotion) return;
 
     function startAnimation() {
