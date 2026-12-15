@@ -225,9 +225,72 @@
   .scanner-page .fade-in { animation: none !important; opacity: 1 !important; }
   .scanner-page .action-buttons { display: grid !important; grid-template-columns: minmax(0, 1fr); gap: 8px !important; }
   .scanner-page .action-buttons .btn-secondary { min-width: 0; width: 100%; min-height: 46px; justify-content: center; white-space: normal; }
-  .scanner-page .loader-content { width: min(90%, 23rem); max-width: 100%; padding: 14px; box-sizing: border-box; text-align: center; }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .scanner-page #waveCanvas { display: none !important; }
+}
+
+/* Deliberately indeterminate: the server responds once, not in stages. */
+.scan-wait[hidden] { display: none; }
+.scan-wait {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  overflow: auto;
+  background: rgba(3, 8, 20, .84);
+}
+.scan-wait-card {
+  box-sizing: border-box;
+  width: min(100%, 340px);
+  padding: clamp(18px, 5vw, 30px);
+  text-align: center;
+  border: 1px solid #31506b;
+  border-radius: 24px;
+  color: #f3f8ff;
+  background: radial-gradient(ellipse at top, #1c3650, #0b1729 70%);
+  box-shadow: 0 18px 45px rgba(0, 0, 0, .45);
+  animation: scan-card-in .22s ease-out both;
+}
+.scan-wait-icon {
+  display: grid;
+  place-items: center;
+  width: 54px;
+  height: 54px;
+  margin: 0 auto 14px;
+  border: 1px solid #50999b;
+  border-radius: 18px;
+  background: #183646;
+  color: #a5fff1;
+}
+.scan-wait-kicker { margin: 0 0 5px; color: #a5fff1; font-size: .7rem; font-weight: 700; letter-spacing: .15em; }
+.scan-wait-title { margin: 0; font-size: 1.4rem; line-height: 1.2; font-weight: 800; }
+.scan-wait-card .scan-wait-detail { text-transform: none; margin: 9px 0 12px; min-height: 2.7em; color: #d0e0ef; font-size: .91rem; line-height: 1.35; }
+.scan-wait-track { height: 4px; overflow: hidden; border-radius: 99px; background: #294158; }
+.scan-wait-track::before {
+  display: block;
+  width: 38%;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #7ecaff, #90f7d9);
+  content: "";
+  animation: scan-track 1.45s ease-in-out infinite;
+}
+.scan-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+@keyframes scan-card-in { from { opacity: 0; transform: translateY(6px); } }
+@keyframes scan-track { from { transform: translateX(-105%); } to { transform: translateX(270%); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .scan-wait-card, .scan-wait-track::before { animation: none; }
+  .scan-wait-track::before { width: 100%; }
 }

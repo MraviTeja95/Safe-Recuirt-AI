@@ -8,7 +8,7 @@
     <title>SafeRecruit AI - Fake Job Detection</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=201">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&family=Space+Grotesk:wght@700;800&family=Outfit:wght@400;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="{{ url_for('static', filename='scanner.css') }}?v=1">
+    <link rel="stylesheet" href="{{ url_for('static', filename='scanner.css') }}?v=2">
 </head>
 
 <body class="main-page scanner-page ai-theme {% if not prediction %}home-view{% endif %}">
@@ -446,17 +446,19 @@
         {% endif %}
     </main>
 
-    <!-- Modern Searching Loader — FULL SCREEN CENTERED -->
-    <div id="loader" class="searching-overlay" style="display: none;" role="status" aria-live="polite">
-        <div class="loader-content">
-            <div class="pulse-loader">
-                <div class="pulse-dot"></div>
-                <div class="pulse-dot"></div>
-                <div class="pulse-dot"></div>
+    <div class="scan-sr-only" role="status" aria-live="polite" aria-atomic="true" id="scanLiveStatus"></div>
+    <div id="loader" class="scan-wait" hidden aria-hidden="true">
+        <div class="scan-wait-card">
+            <div class="scan-wait-icon">
+                <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M12 22s7-3 7-9V5l-7-3-7 3v8c0 6 7 9 7 9Z"/>
+                    <path d="M9 12l2 2 4-4"/>
+                </svg>
             </div>
-            <div class="loader-status-container">
-                <p id="loaderText" class="loader-status-text">Initializing forensic scan...</p>
-            </div>
+            <p class="scan-wait-kicker">SAFE RECRUIT AI</p>
+            <p class="scan-wait-title">Scan in progress</p>
+            <p id="loaderText" class="scan-wait-detail"></p>
+            <div class="scan-wait-track"></div>
         </div>
     </div>
 
@@ -485,7 +487,7 @@
         }
     </script>
 
-    <script src="{{ url_for('static', filename='script.js') }}?v=201"></script>
+    <script src="{{ url_for('static', filename='script.js') }}?v=202"></script>
     <script>
         function toggleGuide() {
             const popup = document.getElementById('guidePopup');
@@ -515,8 +517,6 @@
             }
         }
 
-        // Form submit debug — actual loading is handled by script.js
-        console.log('[SafeRecruit] Inline JS loaded. Form submit handler is in script.js.');
 
         function autoResize(el) {
             el.style.height = '';

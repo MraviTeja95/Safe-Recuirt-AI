@@ -25,57 +25,71 @@ document.addEventListener("DOMContentLoaded", function () {
         });
     }
 
-    // Form Submit Logic — DOES NOT block form submission (no preventDefault)
-    if (form) {
-        form.addEventListener("submit", function () {
-            // Show loader overlay
-            if (loader) {
-                loader.style.display = "flex";
-                loader.style.opacity = "1";
-            }
-            // Disable button to prevent double-submit
+    if (form && loader && loaderText) {
+        const liveStatus = document.getElementById("scanLiveStatus");
+        let pending = false;
+        let sent = false;
+        let paintFallback;
+        let slowNotice;
+        let firstFrame;
+        let secondFrame;
+
+        function announce(message) {
+            loaderText.textContent = message;
+            if (liveStatus) liveStatus.textContent = message;
+        }
+
+        function sendScan() {
+            if (!pending || sent) return;
+            sent = true;
+            clearTimeout(paintFallback);
+            HTMLFormElement.prototype.submit.call(form);
+        }
+
+        form.addEventListener("submit", (event) => {
+            event.preventDefault();
+            if (pending) return;
+            pending = true;
+            const value = textarea?.value.trim() || "";
+            const hasImage = document.getElementById("jobImageInput")?.files.length > 0;
+            const isLink = /^https?:\/\/\S+$/.test(value);
+            announce(hasImage ? "Reading your screenshot…" :
+                isLink ? "Checking the job link…" : "Analyzing the job post…");
+            loader.hidden = false;
+            form.inert = true;
+            form.setAttribute("aria-busy", "true");
             if (button) {
                 button.disabled = true;
                 button.classList.remove("pulse");
-                button.classList.add("is-loading");
-                button.setAttribute("aria-busy", "true");
             }
+            slowNotice = setTimeout(() => {
+                announce(hasImage || isLink ?
+                    "Still working. Screenshots and job links can take a little longer." :
+                    "Still working on your scan. No need to submit again.");
+            }, 4500);
 
-            // Cycle status messages
-            if (loaderText) {
-                const messages = [
-                    "Analyzing job content...",
-                    "Scanning for fraud patterns...",
-                    "Finalizing forensic report..."
-                ];
-                let msgIndex = 0;
-                const cycleMessages = () => {
-                    if (!loader || loader.style.display === "none") return;
-                    loaderText.style.opacity = "0";
-                    setTimeout(() => {
-                        loaderText.textContent = messages[msgIndex];
-                        loaderText.style.opacity = "1";
-                        msgIndex = (msgIndex + 1) % messages.length;
-                    }, 300);
-                };
-                cycleMessages();
-                window._loaderInterval = setInterval(cycleMessages, 3000);
-            }
+            // Let the browser paint the loader before starting native navigation.
+            // In a background tab, animation frames may pause, so bound the wait.
+            paintFallback = setTimeout(sendScan, 120);
+            firstFrame = requestAnimationFrame(() => {
+                secondFrame = requestAnimationFrame(sendScan);
+            });
+        });
 
-            // DO NOT return false or call preventDefault — let the form submit normally
+        window.addEventListener("pageshow", (event) => {
+            if (!event.persisted) return;
+            pending = sent = false;
+            clearTimeout(paintFallback);
+            clearTimeout(slowNotice);
+            cancelAnimationFrame(firstFrame);
+            cancelAnimationFrame(secondFrame);
+            loader.hidden = true;
+            if (liveStatus) liveStatus.textContent = "";
+            form.inert = false;
+            form.removeAttribute("aria-busy");
+            if (button) button.disabled = false;
         });
     }
-
-    window.addEventListener("pageshow", (event) => {
-        if (!event.persisted) return;
-        if (loader) loader.style.display = "none";
-        if (button) {
-            button.disabled = false;
-            button.classList.remove("is-loading");
-            button.removeAttribute("aria-busy");
-        }
-        if (window._loaderInterval) clearInterval(window._loaderInterval);
-    });
 
     // ===== IMAGE PREVIEW LOGIC =====
     const jobImageInput = document.getElementById("jobImageInput");
