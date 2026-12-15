@@ -1,4 +1,4 @@
-from flask import Flask, jsonify, render_template, request, redirect, url_for, session, make_response
+from flask import Flask, abort, jsonify, render_template, request, redirect, url_for, session, make_response
 from flask_login import LoginManager, login_user, logout_user, login_required, current_user
 import os
 import re
@@ -37,6 +37,7 @@ load_dotenv(dotenv_path=os.path.join(os.path.dirname(__file__), '.env'))
 
 app = Flask(__name__)
 PRODUCTION = os.environ.get("APP_ENV") == "production"
+GUEST_MODE = os.environ.get("ACCESS_MODE", "guest").lower() != "accounts"
 secret_key = os.environ.get("SECRET_KEY")
 if PRODUCTION and (not secret_key or len(secret_key) < 32):
     raise RuntimeError("Set a stable production SECRET_KEY (at least 32 characters).")
@@ -50,14 +51,27 @@ app.config.update(
     REMEMBER_COOKIE_HTTPONLY=True,
     REMEMBER_COOKIE_SAMESITE="Lax",
 )
+@app.before_request
+def guest_access_policy():
+    if not GUEST_MODE:
+        return None
+    if request.endpoint in {"login", "signup"} and request.method in {"GET", "HEAD"}:
+        return redirect(url_for("home"), code=302)
+    if request.endpoint in {"login", "signup", "logout", "history", "dashboard",
+                            "api_history", "api_stats", "feedback"}:
+        abort(404)
+    return None
+
+
 csrf = CSRFProtect(app)
-configure_storage(app.instance_path, production=PRODUCTION)
+if not GUEST_MODE:
+    configure_storage(app.instance_path, production=PRODUCTION)
 startup_validation(app)
 
 @app.after_request
 def public_response_headers(response):
     response.headers["X-Content-Type-Options"] = "nosniff"
-    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["Referrer-Policy"] = "same-origin"
     response.headers["X-Frame-Options"] = "DENY"
     if request.endpoint != "static":
         response.headers["Cache-Control"] = "no-store"
@@ -66,6 +80,8 @@ def public_response_headers(response):
 
 @app.get("/health")
 def health():
+    if GUEST_MODE:
+        return jsonify(status="ok")
     try:
         if check_database():
             return jsonify(status="ok")
@@ -84,6 +100,8 @@ _nvidia_client = None
 def get_nvidia_client():
     """Lazily initialize the NVIDIA OpenAI client."""
     global _nvidia_client
+    if GUEST_MODE and os.environ.get("ENABLE_GUEST_NVIDIA") != "1":
+        return None
     if _nvidia_client is None:
         api_key = os.environ.get("NVIDIA_API_KEY")
         if api_key:
@@ -304,7 +322,7 @@ def get_feedback_few_shots() -> str:
 
 @login_manager.user_loader
 def load_user(user_id):
-    if user_exists(user_id):
+    if not GUEST_MODE and user_exists(user_id):
         return User(user_id)
     return None
 
@@ -492,6 +510,8 @@ def extract_company(text):
 
 def google_search_company(company):
     """Use Google Custom Search API to verify company existence."""
+    if GUEST_MODE and os.environ.get("ENABLE_GUEST_COMPANY_SEARCH") != "1":
+        return "unknown"
     api_key = os.environ.get("GOOGLE_API_KEY")
     cx = os.environ.get("GOOGLE_CX")
     if not api_key or not cx:
@@ -1431,9 +1451,10 @@ def is_valid_job_text(text):
 
 
 @app.route("/", methods=["GET", "POST"])
-@limiter.limit("12 per minute", methods=["POST"])
-@login_required
+@limiter.limit("8 per minute" if GUEST_MODE else "12 per minute", methods=["POST"])
 def home():
+    if not GUEST_MODE and not current_user.is_authenticated:
+        return login_manager.unauthorized()
     result = {}  # Initialize result to prevent UndefinedError
     prediction = confidence = risk = category = reasons = suggestions = highlighted_text = error = None
     processed_image_url = None
@@ -1492,7 +1513,7 @@ def home():
             category    = result.get("category", "Unknown")
             reasons     = result.get("reasons", [])
             suggestions = result.get("suggestions", [])
-            engine      = result.get("engine", "LLM" if get_nvidia_client() else "Rule-based")
+            engine      = result.get("engine") or "Rule-based"
 
             # â”€â”€ Guardrail: show INVALID as a user-facing error, not a result page â”€â”€
             if prediction == "INVALID":
@@ -1516,19 +1537,21 @@ def home():
                 ]
                 highlighted_text = sanitize_highlighted_text(job_input, keywords_to_highlight)
 
-                # Persist history â€” only for valid FAKE/SUSPICIOUS/REAL results
-                history_entry = {
-                    "input_text": job_input[:120] + ("..." if len(job_input) > 120 else ""),
-                    "prediction": prediction, "confidence": confidence,
-                    "risk": risk, "category": category, "engine": engine,
-                    "source": scan_source,
-                    "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M")
-                }
-                save_scan(current_user.username, history_entry)
+                if not GUEST_MODE and current_user.is_authenticated:
+                    history_entry = {
+                        "input_text": job_input[:120] + ("..." if len(job_input) > 120 else ""),
+                        "prediction": prediction, "confidence": confidence,
+                        "risk": risk, "category": category, "engine": engine,
+                        "source": scan_source,
+                        "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M")
+                    }
+                    save_scan(current_user.username, history_entry)
         elif request.method == "POST" and not error:
             error = "Please enter a job description or upload an image"
 
-    return render_template("index.html", external_analysis=bool(os.environ.get("NVIDIA_API_KEY")),
+    return render_template("index.html", guest_mode=GUEST_MODE, external_analysis=(
+        bool(os.environ.get("NVIDIA_API_KEY")) and (not GUEST_MODE or os.environ.get("ENABLE_GUEST_NVIDIA") == "1")
+    ),
         prediction=prediction, confidence=confidence, risk=risk,
         category=category, reasons=reasons, suggestions=suggestions,
         highlighted_text=highlighted_text, processed_image_url=processed_image_url, error=error,

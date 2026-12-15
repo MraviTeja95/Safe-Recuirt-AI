@@ -12,6 +12,7 @@ from PIL import Image, ImageDraw, ImageFont
 _TEMP = tempfile.TemporaryDirectory()
 os.environ["DATABASE_URL"] = os.environ.get("SAFE_RECRUIT_TEST_DATABASE_URL") or f"sqlite:///{Path(_TEMP.name) / 'test.sqlite3'}"
 os.environ["APP_ENV"] = "production"
+os.environ["ACCESS_MODE"] = "accounts"
 os.environ["SECRET_KEY"] = "local-smoke-test-secret-unused-in-production"
 for key in ("NVIDIA_API_KEY", "GOOGLE_API_KEY", "GOOGLE_CX", "EXTENSION_API_TOKEN", "ENABLE_WHOIS", "ENABLE_LIVE_VERIFICATION"):
     os.environ.pop(key, None)
