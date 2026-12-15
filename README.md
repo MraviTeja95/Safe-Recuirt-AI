@@ -74,7 +74,7 @@ SafeRecruit AI is an intelligent fraud detection system that analyzes job postin
 ## ⚙️ Tech Stack
 
 * **Backend**: Python, Flask
-* **AI Models**: NVIDIA Llama 3.1 (8B + 70B)
+* **AI Models**: Optional NVIDIA NIM with a configurable model and local rules when unavailable
 * **APIs**: Google Custom Search API, WHOIS
 * **OCR**: Tesseract
 * **Frontend**: HTML, CSS, JavaScript

@@ -8,7 +8,7 @@
     <title>SafeRecruit AI - Fake Job Detection</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=201">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&family=Space+Grotesk:wght@700;800&family=Outfit:wght@400;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="{{ url_for('static', filename='scanner.css') }}?v=2">
+    <link rel="stylesheet" href="{{ url_for('static', filename='scanner.css') }}?v=3">
 </head>
 
 <body class="main-page scanner-page ai-theme {% if not prediction %}home-view{% endif %}">
@@ -44,23 +44,22 @@
 
     {% endif %}
 
-    <canvas id="waveCanvas" aria-hidden="true"></canvas>
+    <header class="sr-site-header">
+        <div class="sr-header-inner">
+            <a class="sr-brand" href="/" aria-label="Safe Recruit AI home"><span class="sr-brand-mark" aria-hidden="true">✓</span> Safe Recruit AI</a>
+            <nav aria-label="Main navigation"><a href="/#scanner">Scanner</a><a href="/#about">About</a></nav>
+        </div>
+    </header>
 
 
 
     <main class="container">
     {% if not prediction %}
-    <!-- RESTORED OLD UI - EXACTLY AS SCREENSHOT -->
-    <h1 class="hero-logo animate-shiny-text" style="color: #111827 !important; text-align: center; margin-bottom: 30px;">SafeRecruit AI</h1>
-
-    <p class="scanner-intro" style="text-align:center; max-width:42rem;">
-        Paste a job description or public HTTPS link, or upload a screenshot.
-        {% if guest_mode %}No sign-in. Your scans are not saved to an account.{% endif %}
-    </p>
-
-    {% if external_analysis %}
-    <p class="privacy-note" style="text-align:center">AI analysis may send excerpts to NVIDIA. Remove names, contact details, and other personal information before scanning.</p>
-    {% endif %}
+    <section id="scanner" class="sr-intro" aria-labelledby="scanner-title">
+        <p class="sr-eyebrow">JOB POST SCANNER</p>
+        <h1 id="scanner-title">Check a job before you apply.</h1>
+        <p>Paste a job post or a public HTTPS link, or upload a screenshot. Get the warning signs and decide what to verify next.</p>
+    </section>
 
     {% if error %}
     <div class="scanner-error" role="alert">
@@ -89,162 +88,56 @@
                     <circle cx="8.5" cy="8.5" r="1.5"></circle>
                     <polyline points="21 15 16 10 5 21"></polyline>
                 </svg>
-                <span class="scanner-mobile-only">Screenshot</span>
+                <span class="sr-button-label">Screenshot</span>
             </button>
 
-            <textarea id="jobInput" name="job_input" aria-label="Job description or link" class="chatbox-textarea" rows="1" maxlength="20000"
-                placeholder="Paste a public HTTPS job link or description..."
+            <textarea id="jobInput" name="job_input" aria-label="Job description or link" class="chatbox-textarea" rows="3" maxlength="20000"
+                placeholder="Paste a job description or link…"
                 oninput="autoResize(this)">{{ original_text }}</textarea>
 
             <button type="submit" id="analyzeBtn" aria-label="Analyze job" class="chatbox-send-btn">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
                     <path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/>
                 </svg>
-                <span class="scanner-mobile-only">Analyze job</span>
+                <span class="sr-button-label">Analyze job</span>
             </button>
         </div>
+        {% if external_analysis %}
+        <label class="sr-consent"><input type="checkbox" name="use_nvidia" value="1">
+            <span><strong>Use NVIDIA AI for this scan</strong><br>Excerpts of the post or extracted screenshot text will be sent to NVIDIA. Remove names, contact details and other personal information first.</span>
+        </label>
+        {% endif %}
     </form>
-    <details class="scanner-help scanner-mobile-only">
-        <summary>How to use the scanner</summary>
-        <p>Paste a job post, add a public HTTPS link, or attach a screenshot. Tap Analyze job to check for warning signs.</p>
-    </details>
-    
+    {% if guest_mode %}<p class="sr-privacy">No account needed. Guest scans aren’t saved to an account.</p>{% endif %}
+    <section id="about" class="sr-about" aria-labelledby="about-title">
+        <div><p class="sr-eyebrow">ABOUT</p><h2 id="about-title">A second look, not a verdict on the employer.</h2></div>
+        <div><p>Safe Recruit AI flags patterns like upfront fees and pressure to apply quickly. A low-risk result doesn’t mean the posting is verified. Look for the job on the employer’s own careers page before sharing personal information.</p></div>
+    </section>
+
     {% else %}
         <section class="results-section" aria-label="Analysis results">
-            <div class="result-card {{ prediction|lower }}">
-                <div class="result-main">
-                    <span class="result-icon" aria-hidden="true">
-                        {% if prediction == "FAKE" %}&#9888;&#65039;
-                        {% elif prediction == "REAL" %}&#10003;
-                        {% else %}?{% endif %}
-                    </span>
-                <div class="result-header fade-in">
-                    <div class="header-left">
-                        <h2 class="result-title">Forensic Verdict</h2>
-                        <p class="result-subtitle">ID: #{{ range(1000, 9999)|random }}-SR</p>
-                    </div>
-                    <div class="header-actions">
-                        <div class="verdict-main {{ prediction|lower }}">
-                            {{ prediction }}
-                        </div>
-                    </div>
+            <header class="sr-result-card">
+                <div>
+                    <p class="sr-eyebrow">SCAN REPORT</p>
+                    <h2>Forensic Verdict</h2>
+                    <p class="sr-result-caption">Risk screening, not proof of authenticity</p>
                 </div>
+                <div class="sr-verdict {{ prediction|lower }}">
+                    {{ {"REAL":"Low risk", "SUSPICIOUS":"Review needed", "FAKE":"High risk"}.get(prediction, prediction) }}
                 </div>
-                <div class="result-stats" aria-label="Prediction statistics">
-                    <div class="stat">
-                        <span class="stat-label">Confidence</span>
-                        <span class="stat-value">{{ confidence }}%</span>
-                    </div>
-                    <div class="stat">
-                        <span class="stat-label">Risk Level</span>
-                        <span class="stat-value">{{ risk }}/100</span>
-                    </div>
-                </div>
-            </div>
+                <dl class="sr-results-meta">
+                    <div><dt>Risk score</dt><dd>{{ risk }}/100</dd></div>
+                    <div><dt>Analysis engine</dt><dd>{{ analysis_engine }}</dd></div>
+                </dl>
+            </header>
 
+            {% if analysis_engine == "Rule-based fallback" %}
+            <p class="sr-result-note" role="status">NVIDIA AI couldn’t complete this scan. The result below uses local checks only.</p>
+            {% endif %}
             {% if scraped_url %}
             <div class="scraped-url-badge">
                 <span class="url-icon">🔗</span>
                 <span class="url-text">Scraped from: {{ scraped_url }}</span>
-            </div>
-            {% endif %}
-
-            <div class="analysis-card fade-in" style="animation-delay: 0.1s;">
-                <h3><span class="section-icon" aria-hidden="true">&#128202;</span>Forensic Health Check</h3>
-                <div class="metric-row">
-                    <div class="metric-label-group" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-                        <span class="metric-name" style="font-size: 0.9rem; color: var(--ink-soft); font-weight: 600;">Scam Risk</span>
-                        <span class="metric-val" style="font-weight: 700; color: var(--red);">{{ risk }}%</span>
-                    </div>
-                    <div class="risk-bar-container">
-                        <div class="risk-bar-fill {% if risk < 30 %}safe{% elif risk < 60 %}warning{% else %}danger{% endif %}" style="width: {{ risk }}%"></div>
-                    </div>
-                </div>
-                <div class="metric-row" style="margin-top: 16px;">
-                    <div class="metric-label-group" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-                        <span class="metric-name" style="font-size: 0.9rem; color: var(--ink-soft); font-weight: 600;">Trust Score</span>
-                        <span class="metric-val" style="font-weight: 700; color: var(--green);">{{ trust_score|default(100 - risk) }}%</span>
-                    </div>
-                    <div class="risk-bar-container">
-                        <div class="risk-bar-fill safe" style="width: {{ trust_score|default(100 - risk) }}%; background: var(--green);"></div>
-                    </div>
-                </div>
-                <p class="category-badge" style="margin-top: 15px;">{{ category }}</p>
-            </div>
-
-            {% if fraud_risk_score is defined and fraud_risk_score is not none %}
-            <div class="analysis-card llm-metrics-card">
-                <h3><span class="section-icon" aria-hidden="true">&#129302;</span>Intelligence Dashboard
-                    <span class="llm-badge">{{ analysis_engine }}</span>
-                </h3>
-                <div class="metrics-grid">
-
-                    <div class="metric-item">
-                        <div class="metric-header">
-                            <span class="metric-label">&#128683; Fraud Risk Score</span>
-                            <span
-                                class="metric-value {% if fraud_risk_score > 60 %}metric-danger{% elif fraud_risk_score > 40 %}metric-warning{% else %}metric-safe{% endif %}">{{
-                                fraud_risk_score }}/100</span>
-                        </div>
-                        <div class="metric-bar-track">
-                            <div class="metric-bar-fill metric-fill-danger" style="width: {{ fraud_risk_score }}%">
-                            </div>
-                        </div>
-                    </div>
-
-                    {% if financial_trap_index is not none %}
-                    <div class="metric-item">
-                        <div class="metric-header">
-                            <span class="metric-label">&#128176; Financial Trap Index</span>
-                            <span
-                                class="metric-value {% if financial_trap_index > 60 %}metric-danger{% elif financial_trap_index > 40 %}metric-warning{% else %}metric-safe{% endif %}">{{
-                                financial_trap_index }}/100</span>
-                        </div>
-                        <div class="metric-bar-track">
-                            <div class="metric-bar-fill metric-fill-danger" style="width: {{ financial_trap_index }}%">
-                            </div>
-                        </div>
-                    </div>
-                    {% endif %}
-
-                    {% if credibility_score is not none %}
-                    <div class="metric-item">
-                        <div class="metric-header">
-                            <span class="metric-label">&#9989; Credibility Score</span>
-                            <span
-                                class="metric-value {% if credibility_score > 60 %}metric-safe{% elif credibility_score > 40 %}metric-warning{% else %}metric-danger{% endif %}">{{
-                                credibility_score }}/100</span>
-                        </div>
-                        <div class="metric-bar-track">
-                            <div class="metric-bar-fill metric-fill-safe" style="width: {{ credibility_score }}%"></div>
-                        </div>
-                    </div>
-                    {% endif %}
-
-
-
-                </div>
-            </div>
-            {% endif %}
-
-            {% if scout_summary %}
-            <div class="analysis-card scout-report-card">
-                <h3><span class="section-icon" aria-hidden="true">&#128373;</span>Agent 1: Scout Scan (8B)</h3>
-                <p class="scout-text">"{{ scout_summary }}"</p>
-                <div class="scout-meta">
-                    <span class="scout-tag">Initial Risk: {{ initial_risk }}%</span>
-                </div>
-            </div>
-            {% endif %}
-
-
-
-
-
-            {% if highlighted_text %}
-            <div class="analysis-card">
-                <h3><span class="section-icon" aria-hidden="true">&#128196;</span>Job Description</h3>
-                <div class="text-preview">{{ highlighted_text }}</div>
             </div>
             {% endif %}
 
@@ -259,60 +152,10 @@
             </div>
             {% endif %}
 
-            {% if why_risky %}
-            <div class="analysis-card reasoning-explanation-card">
-                <h3><span class="section-icon" aria-hidden="true">&#128737;</span>Why this is risky</h3>
-                <div class="forensic-explanation">
-                    <p class="explanation-text">{{ why_risky }}</p>
-                </div>
-            </div>
-            {% endif %}
-
-            {% if validation_gates_passed is not none or consistency_check %}
-            <div class="analysis-card reliability-audit-card">
-                <h3><span class="section-icon" aria-hidden="true">&#10004;</span>Reliability Audit</h3>
-
-                <div class="consistency-status">
-                    <span class="status-label">Consistency Check:</span>
-                    <span class="status-badge {{ consistency_check|default('pass')|upper }}">{{
-                        consistency_check|default('pass')|upper }}</span>
-                </div>
-
-                <div class="validation-gate-status">
-                    <span class="status-label">Security Validation Gates:</span>
-                    <span class="status-badge {{ 'PASS' if validation_gates_passed else 'FAIL' }}">
-                        {{ 'ALL GATES PASSED' if validation_gates_passed else 'SECURITY GATES FAILED' }}
-                    </span>
-                </div>
-
-                {% if final_reasoning and final_reasoning != 'Analysis complete.' %}
-                <p class="final-reasoning-text">{{ final_reasoning }}</p>
-                {% endif %}
-
-                {% if failed_gates %}
-                <div class="failed-gates-section">
-                    <h4><span class="section-icon-small">&#10060;</span>Failed Forensic Gates</h4>
-                    <p class="gate-note">The following mandatory trust signals were NOT found:</p>
-                    <ul class="failed-gates-list">
-                        {% for gate in failed_gates %}
-                        <li>{{ gate }}</li>
-                        {% endfor %}
-                    </ul>
-                </div>
-                {% endif %}
-
-                <div class="reasoning-grid">
-                    {% if evidence %}
-                    <div class="reasoning-column">
-                        <h4><span class="col-icon">📊</span> Forensic Evidence</h4>
-                        <ul class="reasoning-list evidence-list">
-                            {% for e in evidence %}
-                            <li>{{ e }}</li>
-                            {% endfor %}
-                        </ul>
-                    </div>
-                    {% endif %}
-                </div>
+            {% if highlighted_text %}
+            <div class="analysis-card">
+                <h3><span class="section-icon" aria-hidden="true">&#128196;</span>Job Description</h3>
+                <div class="text-preview">{{ highlighted_text }}</div>
             </div>
             {% endif %}
 
@@ -449,33 +292,15 @@
     <div class="scan-sr-only" role="status" aria-live="polite" aria-atomic="true" id="scanLiveStatus"></div>
     <div id="loader" class="scan-wait" hidden aria-hidden="true">
         <div class="scan-wait-card">
-            <div class="scan-wait-icon">
-                <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M12 22s7-3 7-9V5l-7-3-7 3v8c0 6 7 9 7 9Z"/>
-                    <path d="M9 12l2 2 4-4"/>
-                </svg>
+            <div class="sr-scan-art">
+                <div class="sr-scan-sheet"><i></i><i></i><i></i><i></i></div>
+                <div class="sr-scan-beam"></div>
+                <div class="sr-scan-corners"></div>
             </div>
-            <p class="scan-wait-kicker">SAFE RECRUIT AI</p>
+            <p class="scan-wait-kicker">SAFE RECRUIT AI / SCANNER</p>
             <p class="scan-wait-title">Scan in progress</p>
             <p id="loaderText" class="scan-wait-detail"></p>
             <div class="scan-wait-track"></div>
-        </div>
-    </div>
-
-    <!-- Chatbot Guide Widget -->
-    <div class="guide-widget-container">
-        <button id="guideBtn" class="guide-btn" onclick="toggleGuide()" aria-label="Open Guide">?</button>
-        <div id="guidePopup" class="guide-popup">
-            <div class="guide-header">
-                <h3>How to use SafeRecruit</h3>
-                <button onclick="toggleGuide()" class="close-guide">&times;</button>
-            </div>
-            <div class="guide-body">
-                <p><strong>1. Paste Text or Link:</strong> Drop the job description or a URL into the main text box.</p>
-                <p><strong>2. Upload Screenshot:</strong> If you have an image, use the upload feature to extract text
-                    from it.</p>
-                <p><strong>3. Analyze:</strong> Click 'Analyze Job' to check for modern scam indicators.</p>
-            </div>
         </div>
     </div>
 
@@ -489,14 +314,6 @@
 
     <script src="{{ url_for('static', filename='script.js') }}?v=202"></script>
     <script>
-        function toggleGuide() {
-            const popup = document.getElementById('guidePopup');
-            popup.classList.toggle('active');
-        }
-
-
-
-
         function toggleMenu(btn) {
             const menu = document.getElementById('profileMenu');
             const isExpanded = btn.getAttribute('aria-expanded') === 'true';

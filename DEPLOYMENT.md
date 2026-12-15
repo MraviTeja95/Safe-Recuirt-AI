@@ -14,12 +14,15 @@ The default guest mode hides legacy accounts and history without deleting record
   Singapore works without a Render persistent disk. Paste its TLS-enabled
   connection URI only into Render's `DATABASE_URL` secret field. The Blueprint
   generates a stable session signing secret.
-- The rule-based engine works without credentials. For the AI pipeline, supply
-  `NVIDIA_API_KEY` through Render's secrets interface, then verify the account's
-  model access. Guest analysis stays rule-based unless `ENABLE_GUEST_NVIDIA=1`
-  is deliberately set to permit public requests and provider usage. Optionally set `GOOGLE_API_KEY` and `GOOGLE_CX` for company search.
-  Domain reachability and WHOIS lookups are opt-in
-  (`ENABLE_LIVE_VERIFICATION=1`, `ENABLE_WHOIS=1`).
+- The rule-based engine needs no credentials. To enable optional NVIDIA AI
+  for guest scans, set `NVIDIA_API_KEY` using the host’s secret interface and
+  set `ENABLE_GUEST_NVIDIA=1` and `NVIDIA_MODEL` to a model confirmed available to
+  the key on the NVIDIA endpoint. There is no hardcoded default.
+  `NVIDIA_FALLBACK_MODEL` is optional.
+  The earlier Llama 3.1 endpoints are deprecated on NVIDIA’s free API.
+  The Analyze form lets each visitor opt in before sending an excerpt to NVIDIA.
+  Test with a synthetic post and check that the report names the NVIDIA model.
+  Do not assume that free hosting includes NVIDIA usage; verify provider limits separately.
 - Leave `EXTENSION_API_TOKEN` unset until the extension is configured for a
   private deployment. Never package a shared service token into an extension
   distributed to other users.
@@ -36,3 +39,14 @@ Tesseract with English language support. Run
 `python -m unittest discover -s web_app -p test_production.py`. Tests use an
 isolated SQLite database, fake accounts, and no live analysis APIs. For guest
 mode, separately run `python -m unittest discover -s web_app -p test_guest.py`.
+
+## Alternative free web host
+
+The root Dockerfile runs the Flask app with Tesseract and binds to `PORT`
+(default `10000`). On Koyeb, use the repo’s deployment branch, Dockerfile
+builder, port 10000, and the HTTP `/health` check. Choose the Free instance
+explicitly and check the signup/billing terms before proceeding. Guest mode
+does not require Neon; to keep optional account data, reuse the existing Neon
+database through the new host’s secret interface. Set a new secure
+`SECRET_KEY` and `APP_ENV=production`. Verify the new URL before switching
+links or stopping the existing Render service.

@@ -53,6 +53,25 @@ class GuestScanner(unittest.TestCase):
         self.assertIn(b'"prediction": "FAKE"', r.data)
         self.assertNotIn(b'id="feedbackCard"', r.data)
 
+    def test_ai_opt_in_is_off_by_default_and_reports_the_actual_engine(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        fake_client = Mock()
+        fake_client.chat.completions.create.return_value = SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(
+                content='{"risk": 19, "reasons": ["No stated fee."]}'
+            ))]
+        )
+        ordinary = "Example library is hiring a library assistant. The job includes shelving and supporting readers. Apply on our official careers page."
+        with patch.dict(os.environ, {"ENABLE_GUEST_NVIDIA": "1", "NVIDIA_MODEL": "test/model"}), patch("app.get_nvidia_client", return_value=fake_client) as provider:
+            form = self.client.get("/", base_url=BASE)
+            self.assertIn(b'name="use_nvidia" value="1"', form.data)
+            self.assertNotIn(b'name="use_nvidia" value="1" checked', form.data)
+            self.assertIn(b"Rule-based", self.scan({"job_input": ordinary}).data)
+            provider.assert_not_called()
+            self.assertIn(b"NVIDIA AI", self.scan({"job_input": ordinary, "use_nvidia": "1"}).data)
+            provider.assert_called_once()
+
     def test_link_and_screenshot_still_work_without_an_account(self):
         with patch("app.scrape_url_text", return_value=TEXT) as scrape:
             r = self.scan({"job_input":"https://jobs.example.org/role"})
