@@ -8,9 +8,10 @@
     <title>SafeRecruit AI - Fake Job Detection</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=201">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&family=Space+Grotesk:wght@700;800&family=Outfit:wght@400;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="{{ url_for('static', filename='scanner.css') }}?v=3">
+    <link rel="stylesheet" href="{{ url_for('static', filename='scanner.css') }}?v=4">
 </head>
 
+{% set verdict_label = {"REAL":"Low risk", "SUSPICIOUS":"Review needed", "FAKE":"High risk"}.get(prediction, prediction) %}
 <body class="main-page scanner-page ai-theme {% if not prediction %}home-view{% endif %}">
 
     {% if not guest_mode %}
@@ -123,7 +124,7 @@
                     <p class="sr-result-caption">Risk screening, not proof of authenticity</p>
                 </div>
                 <div class="sr-verdict {{ prediction|lower }}">
-                    {{ {"REAL":"Low risk", "SUSPICIOUS":"Review needed", "FAKE":"High risk"}.get(prediction, prediction) }}
+                    {{ verdict_label }}
                 </div>
                 <dl class="sr-results-meta">
                     <div><dt>Risk score</dt><dd>{{ risk }}/100</dd></div>
@@ -308,11 +309,18 @@
     <script id="jobData" type="application/json">
         {
             "original_text": {{ original_text|tojson|safe }},
-            "prediction": {{ prediction|tojson|safe }}
+            "prediction": {{ prediction|tojson }},
+            "verdict": {{ verdict_label|tojson }},
+            "risk": {{ risk|tojson }},
+            "category": {{ category|tojson }},
+            "analysis_engine": {{ analysis_engine|tojson }},
+            "reasons": {{ (reasons or [])|tojson }},
+            "suggestions": {{ (suggestions or [])|tojson }},
+            "final_advice": {{ final_advice|tojson }}
         }
     </script>
 
-    <script src="{{ url_for('static', filename='script.js') }}?v=202"></script>
+    <script src="{{ url_for('static', filename='script.js') }}?v=203"></script>
     <script>
         function toggleMenu(btn) {
             const menu = document.getElementById('profileMenu');

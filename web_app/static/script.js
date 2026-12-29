@@ -407,29 +407,44 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     // ===== COPY REPORT =====
-    window.copyReport = function () {
-        const prediction   = document.querySelector(".result-card h2")?.textContent?.trim() || "";
-        const risk         = document.querySelector(".risk-text")?.textContent?.trim() || "";
-        const category     = document.querySelector(".category-badge")?.textContent?.trim() || "";
-        const findingItems = document.querySelectorAll(".finding-item");
-        const tipItems     = document.querySelectorAll(".tip-item");
+    // The server's escaped JSON is the source of truth for both the visible
+    // result and the clipboard. Do not depend on presentation class names.
+    window.copyReport = async function () {
+        let data;
+        try {
+            data = JSON.parse(document.getElementById("jobData")?.textContent || "null");
+        } catch {
+            data = null;
+        }
+        if (!data?.verdict || !Number.isFinite(data.risk) ||
+            !data.category || !data.analysis_engine) {
+            alert("The analysis report is not available. Please run a new scan.");
+            return;
+        }
 
-        let report = `SafeRecruit AI — Analysis Report\n`;
-        report += `================================\n`;
-        report += `Verdict    : ${prediction}\n`;
-        report += `Risk Score : ${risk}\n`;
-        report += `Category   : ${category}\n`;
-        if (findingItems.length) {
-            report += `\nKey Findings:\n`;
-            findingItems.forEach(li => { report += `  • ${li.textContent.trim()}\n`; });
+        let report = "SafeRecruit AI — Analysis Report\n";
+        report += "================================\n";
+        report += `Verdict          : ${data.verdict}\n`;
+        report += `Risk Score       : ${data.risk}/100\n`;
+        report += `Category         : ${data.category}\n`;
+        report += `Analysis Engine  : ${data.analysis_engine}\n`;
+
+        if (Array.isArray(data.reasons) && data.reasons.length) {
+            report += "\nKey Findings:\n";
+            data.reasons.forEach(reason => { report += `  • ${reason}\n`; });
         }
-        if (tipItems.length) {
-            report += `\nSafety Tips:\n`;
-            tipItems.forEach(li => { report += `  • ${li.textContent.trim()}\n`; });
+        if (data.final_advice) {
+            report += `\nSafety Advice:\n${data.final_advice}\n`;
         }
+        if (Array.isArray(data.suggestions) && data.suggestions.length) {
+            report += "\nSafety Tips:\n";
+            data.suggestions.forEach(tip => { report += `  • ${tip}\n`; });
+        }
+        report += "\nThis is a risk estimate, not proof that a job is real or fake.";
         report += `\nAnalyzed by SafeRecruit AI — ${new Date().toLocaleString()}`;
 
-        navigator.clipboard.writeText(report).then(() => {
+        try {
+            await navigator.clipboard.writeText(report);
             const btn = document.getElementById("copyReportBtn");
             if (!btn) return;
             const orig = btn.innerHTML;
@@ -441,8 +456,9 @@ document.addEventListener("DOMContentLoaded", () => {
                 btn.style.background = "";
                 btn.style.color = "";
             }, 2000);
-        }).catch(() => {
+        } catch {
             alert("Could not copy to clipboard. Please copy manually.");
-        });
+        }
     };
+
 });
