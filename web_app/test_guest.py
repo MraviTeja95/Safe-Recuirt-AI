@@ -1,5 +1,6 @@
 """Guest web flow; do not open a database or contact an AI provider."""
 import io
+import json
 import os
 import re
 import unittest
@@ -31,6 +32,22 @@ class GuestScanner(unittest.TestCase):
         return self.client.post("/", base_url=BASE, headers={"Referer": BASE+"/"},
                                 data={"csrf_token": self.token, **values})
 
+    def assert_report_data(self, response, expected_verdict):
+        """The clipboard payload and visible result must use the same values."""
+        match = re.search(rb'<script id="jobData" type="application/json">([\s\S]*?)</script>', response.data)
+        self.assertIsNotNone(match)
+        data = json.loads(match.group(1))
+        self.assertEqual(data["verdict"], expected_verdict)
+        self.assertEqual(data["category"], expected_verdict)
+        self.assertIn(data["verdict"].encode(), response.data)
+        self.assertIn(f'{data["risk"]}/100'.encode(), response.data)
+        self.assertEqual(data["analysis_engine"], "Rule-based")
+        self.assertIn(b"Rule-based", response.data)
+        self.assertTrue(data["reasons"])
+        self.assertTrue(data["suggestions"])
+        self.assertTrue(data["final_advice"])
+        return data
+
     def test_open_scanner_and_hide_unavailable_account_and_extension_controls(self):
         self.assertEqual(self.form.status_code, 200)
         self.assertEqual(self.form.headers["Referrer-Policy"], "same-origin")
@@ -47,11 +64,13 @@ class GuestScanner(unittest.TestCase):
 
     def test_text_scan_returns_result_without_saving_anything(self):
         with patch("app.save_scan", side_effect=AssertionError("guest storage attempted")):
-            r = self.scan({"job_input":TEXT})
+            r = self.scan({"job_input":TEXT + " </script> test marker."})
         self.assertEqual(r.status_code, 200)
         self.assertIn(b"Analysis results", r.data)
         self.assertIn(b'"prediction": "FAKE"', r.data)
         self.assertNotIn(b'id="feedbackCard"', r.data)
+        data = self.assert_report_data(r, "High risk")
+        self.assertIn("</script> test marker.", data["original_text"])
 
     def test_ai_opt_in_is_off_by_default_and_reports_the_actual_engine(self):
         from types import SimpleNamespace
@@ -88,6 +107,7 @@ class GuestScanner(unittest.TestCase):
         r = self.scan({"job_image": (buff, "example.png")})
         self.assertIn(b"Screenshot Analysis", r.data)
         self.assertIn(b"data:image/jpeg;base64,", r.data)
+        self.assert_report_data(r, "High risk")
 
     def test_rule_based_result_omits_scores_it_cannot_compute(self):
         posting = ("Example company is hiring a software engineer. The role requires Python, testing, "
@@ -99,6 +119,7 @@ class GuestScanner(unittest.TestCase):
         self.assertIn(b"Rule-based", result.data)
         self.assertNotIn(b"Multi-Agent Consensus", result.data)
         self.assertNotIn(b"View History", result.data)
+        self.assert_report_data(result, "Low risk")
 
     def test_csrf_token_still_required_for_visitor_submissions(self):
         r = self.client.post("/", base_url=BASE, headers={"Referer": BASE+"/"}, data={"job_input": TEXT})

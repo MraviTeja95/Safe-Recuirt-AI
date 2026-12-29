@@ -402,3 +402,56 @@ body.scanner-page .results-section .analysis-card { animation: none !important; 
   .sr-result-card { grid-template-columns: minmax(0,1fr); }
   .sr-verdict { justify-self: start; }
 }
+
+
+/* The scan report prints without page controls and without relying on color
+   backgrounds. Let long findings and job descriptions span printed pages. */
+@media print {
+  body.scanner-page.main-page {
+    min-height: 0 !important;
+    background: #fff !important;
+  }
+  body.scanner-page.main-page main.container {
+    width: 100% !important;
+    padding: 0 !important;
+  }
+  body.scanner-page .sr-header-inner nav,
+  body.scanner-page .hide-on-print,
+  body.scanner-page .action-buttons,
+  body.scanner-page .feedback-card,
+  body.scanner-page .floating-menu,
+  body.scanner-page #loader,
+  body.scanner-page #scanLiveStatus {
+    display: none !important;
+  }
+  body.scanner-page .results-section {
+    display: block !important;
+    max-width: none !important;
+    margin: 12px 0 0 !important;
+  }
+  body.scanner-page .results-section .analysis-card,
+  body.scanner-page .sr-result-card {
+    box-shadow: none !important;
+    border-color: #c4c8c4 !important;
+    margin: 0 0 12px !important;
+  }
+  body.scanner-page .results-section .analysis-card { break-inside: auto; }
+  body.scanner-page .sr-result-card { break-inside: avoid; }
+  body.scanner-page .sr-verdict {
+    color: #151b18 !important;
+    background: #fff !important;
+    border: 1px solid #49554e;
+  }
+  body.scanner-page .sr-brand-mark {
+    color: #151b18 !important;
+    background: #fff !important;
+    border: 1px solid #49554e;
+  }
+  body.scanner-page .result-image {
+    max-width: 100% !important;
+    max-height: 150mm !important;
+    width: auto !important;
+    height: auto !important;
+    break-inside: avoid;
+  }
+}
