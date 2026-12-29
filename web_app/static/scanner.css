@@ -433,11 +433,29 @@ body.scanner-page .results-section .analysis-card { animation: none !important; 
   body.scanner-page .sr-result-card {
     box-shadow: none !important;
     border-color: #c4c8c4 !important;
+    padding: 12px !important;
     margin: 0 0 12px !important;
   }
   body.scanner-page .results-section .analysis-card { break-inside: auto; }
-  body.scanner-page .sr-result-card { break-inside: avoid; }
+  body.scanner-page .sr-result-card {
+    display: block !important;
+    break-inside: avoid;
+  }
+  body.scanner-page .sr-results-meta {
+    display: block !important;
+    margin: 8px 0 0 !important;
+  }
+  body.scanner-page .sr-results-meta div {
+    padding: 6px 0 0 !important;
+  }
+  body.scanner-page .sr-results-meta dt,
+  body.scanner-page .sr-results-meta dd {
+    display: block !important;
+    margin: 0 !important;
+  }
   body.scanner-page .sr-verdict {
+    display: inline-block !important;
+    margin: 8px 0 0 !important;
     color: #151b18 !important;
     background: #fff !important;
     border: 1px solid #49554e;
